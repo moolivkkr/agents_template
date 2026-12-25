@@ -167,8 +167,11 @@ Track shared files in workstream state regardless of `--independent` flag.
 ### Step 3 — Create Git Branch
 
 ```bash
-# Ensure we're on a clean state
-git stash --include-untracked -m "workstream-create-${NAME}" 2>/dev/null
+# Uncommitted work belongs to the user: never stash it for them, and never hide a git error.
+if [ -n "$(git status --porcelain)" ]; then
+  git status --short
+  echo "⛔ Uncommitted changes above. Commit them first, then re-run. Nothing was changed."; exit 1
+fi
 
 # Create branch from main
 git checkout -b "workstream/${NAME}" main
@@ -260,12 +263,6 @@ git commit -m "workstream: create '${NAME}' covering phase(s) ${PHASES}
 
 Branch: workstream/${NAME}
 Independent: ${INDEPENDENT}"
-```
-
-Pop stash if one was created:
-
-```bash
-git stash pop 2>/dev/null
 ```
 
 Output:
@@ -371,19 +368,11 @@ If dirty:
   Modified:  ${COUNT} files
   Untracked: ${COUNT} files
 
-  Options:
-    1. Commit first:  git add -A && git commit -m "wip: save progress"
-    2. Stash:         git stash --include-untracked -m "workstream-switch"
-    3. Abort switch
-
-  Proceeding with auto-stash...
+  Switch stopped; nothing was changed. Commit first, then re-run:
+    git add <files> && git commit -m "wip: save progress"
 ```
 
-Auto-stash (associated with current workstream if applicable):
-
-```bash
-git stash --include-untracked -m "workstream-auto-stash: switching to ${NAME}"
-```
+STOP here. Don't stash for the user: a stash made on their behalf is easy to lose.
 
 ### Step 2 — Save Current Workstream State
 

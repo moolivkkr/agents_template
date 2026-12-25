@@ -133,7 +133,14 @@ if [ ! -d "$SESSION_DIR" ]; then
   done
 
   if [ -n "$CHECKPOINT_PHASE" ] && [ -n "$LATEST_WAVE" ]; then
-    WAVE_NUM=$(echo "$LATEST_WAVE" | grep -oE 'wave-[0-9]+' | grep -oE '[0-9]+')
+    # Keep the decimal: wave-3.5 (deployed) is not wave-3 (all tiers verified). Execution order is 1, 2, 3.5, 3,
+    # 4, 5, 6 — the deploy happens inside Wave 3 — so the latest checkpoint is picked by time, not by number.
+    LATEST_WAVE=$(ls -t "agent_state/phases/${CHECKPOINT_PHASE}/checkpoints"/wave-*.json | head -1)
+    WAVE_NUM=$(basename "$LATEST_WAVE" .json); WAVE_NUM=${WAVE_NUM#wave-}
+    case "$WAVE_NUM" in
+      3.5) NEXT_WAVE="3c (browser and device tests, then the independent run 3v)" ;;
+      *)   NEXT_WAVE=$((WAVE_NUM + 1)) ;;
+    esac
     COMPACT_CTX="agent_state/phases/${CHECKPOINT_PHASE}/checkpoints/compact-context.md"
     HAS_COMPACT=$([ -f "$COMPACT_CTX" ] && echo true || echo false)
 
@@ -147,7 +154,7 @@ if [ ! -d "$SESSION_DIR" ]; then
     fi
     echo ""
     echo "  Resume with: /develop --phase=${CHECKPOINT_PHASE}"
-    echo "  (Will skip Waves 1-${WAVE_NUM} and start at Wave $((WAVE_NUM + 1)))"
+    echo "  (Finished waves and their reports are kept; continues at Wave ${NEXT_WAVE})"
     if [ "$HAS_COMPACT" = "true" ]; then
       echo ""
       echo "  ⚡ Compact context exists — read ${COMPACT_CTX} first for full session state"

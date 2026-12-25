@@ -67,23 +67,22 @@ Writes: `agent_state/review/spec_compliance_review.md`
 
 ---
 
-## Step 1 — Style & Idioms (`code_reviewer_I`)
+## Step 1 — Correctness (`code_reviewer_I`)
 
 **Agent:** `code_reviewer_I`
-**Reads:** Active language skill pack (`~/.claude/skills/languages/{{LANG}}.md`)
+**Reads:** the changed code with its callers, Design Constraints, and the spec if there is one
 
 Checks:
+- Logic, boundary and state errors; concurrency, transactions, partial failure, retries, resource leaks
+- Swallowed errors, unchecked casts and nulls on reachable paths
 - **Security-adjacent idioms (checked first, BLOCKING):**
   - Auth context extracted but actor discarded (`_, ok` pattern; result thrown away)
   - Unsafe double-cast (`as unknown as` in TypeScript; bare type assertion without comma-ok in Go)
   - Raw error messages (`err.Error()`, `exception.message`) in HTTP responses
   - Placeholder values in privileged actions (approve, reject)
-- Language idioms and conventions from skill pack
-- Naming conventions (from IMPLEMENTATION_GUIDELINES)
-- Error handling patterns
-- Code complexity (functions > 50 lines flagged)
-- Dead code, unused variables
-- Comment quality (missing on non-obvious logic)
+- Breaches of IMPLEMENTATION_GUIDELINES §Design Constraints
+
+Naming, formatting and unused code are the linter's job; run the project's lint command and report its result.
 
 Severity: BLOCKING (must fix) / WARNING (should fix) / INFO (consider)
 
@@ -94,7 +93,7 @@ Writes: `agent_state/review/code_review_I.md`
 ## Step 2 — Architecture Compliance (`code_reviewer_II`)
 
 **Agent:** `code_reviewer_II`
-**Reads:** `docs/IMPLEMENTATION_GUIDELINES.md`, previous `code_review_I.md`
+**Reads:** `docs/IMPLEMENTATION_GUIDELINES.md`
 
 Checks:
 - **Authorization chain integrity (checked first, VIOLATION):**

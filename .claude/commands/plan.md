@@ -209,10 +209,13 @@ Writes two files:
 - [ ] NFR targets met (performance, security)
 - [ ] Gate checklist items satisfied
 
-## Implementation Waves
-Wave 1 (parallel): [tasks]
-Wave 2 (parallel): [tasks]
-Wave 3 (sequential): [tasks]
+## First working slice
+[one in-scope workflow, the thinnest path that runs for real, and the check that proves it; "none" + reason if no runnable workflow]
+
+## Task graph
+| Task | Agent | Files | Depends on |
+|---|---|---|---|
+[one row per implementation task; format and rules in project_planner.md]
 
 ## E2E Workflows Unlocked
 [user workflows first completable after this phase — triggers e2e tests]
@@ -235,6 +238,7 @@ Wave 3 (sequential): [tasks]
 4. Security requirements section includes ALL NFR-SEC-* from BRD (not just this phase's)
 5. "What Already Exists" section matches previous manifest (if PHASE > 1)
 6. Escalation pointers section present
+7. `python3 .claude/hooks/plan-tasks.py --phase ${PHASE}` exits 0 and `PHASE_PLAN.md` has a First working slice (skip both for `Mode: as-built`)
 
 **On failure:** Re-run `project_planner` with specific gap identified. Max 1 retry → surface to user (auto mode: proceed with the best plan, log the gap as `category: planning`).
 
