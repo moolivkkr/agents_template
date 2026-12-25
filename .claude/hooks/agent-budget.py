@@ -37,9 +37,21 @@ DEFAULTS = {
     "repeat_hard": 4,                              # the same Bash command, with no progress in between
     "refusals_hard": 2,                            # permission refusals (guard, classifier, rules)
     "wrapup_calls": 12,                            # calls allowed after a hard limit, wrap-up tools only
+    "max_sleep": 120,                              # longest foreground `sleep`, seconds (0 = no limit)
 }
 SPAWN_TOOLS = ("Agent", "Task")
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+# Handing in the result is how a run ends: never counted, never denied (2026-12-25: a finished audit was refused
+# its own report three times and looked like a failed agent).
+HANDBACK_TOOLS = ("SubagentHandback", "StructuredOutput")
+SLEEP_RE = re.compile(r"(?:^|[;&|(\n]|\bdo\b|\bthen\b)\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)\b")
+# A build or test command. PostToolUse fires only for calls that succeeded, so seeing one there means it passed.
+CHECK_RE = re.compile(r"\b(go (test|build|vet)|pytest|vitest|jest|playwright|tsc|cargo (test|build|check)|mvn|gradlew?|"
+                      r"(npm|pnpm|yarn)( run)? (test|build|typecheck|lint)|make \S*(test|build|check|verify|lint)\S*|"
+                      r"\S+\.test\.sh|verify-commands\.json)")
+# `go test | tail` and `go test || true` exit 0 when the tests failed, so their output is read too.
+FAILED_RE = re.compile(r"\bFAIL(ED|URE)?\b|\b[1-9]\d* (failed|failing|errors?)\b|\berror(\[\w+\]|:| TS\d+)|BUILD FAILED")
+NOT_CODE = re.compile(r"(^|/)(docs|agent_state|\.claude)/|\.(md|txt|ya?ml|json|lock)$")
 BUDGET_RE = re.compile(r"^\s*BUDGET:\s*(.+)$", re.M)
 KV_RE = re.compile(r"([a-z_]+)=(\d+)")
 ALIASES = {"calls": "calls_hard", "minutes": "minutes_hard", "no_progress": "no_progress_hard",
@@ -155,7 +167,7 @@ def card(rec):
             "calls. ON ANY PERMISSION REFUSAL (guard, auto-mode classifier, RBAC, quota): do not retry or route "
             "around it; stop and return BLOCKED with the exact refusal text — after "
             f"{L['refusals_hard']} refusals the hook stops you anyway. Don't sleep through long runs: start them "
-            "as background scripts and return; don't poll.")
+            "as background scripts and return; don't poll. Send independent reads and searches together in one message.")
 
 
 def over(rec):
@@ -192,6 +204,14 @@ def is_wrapup(tool, ti):
     if tool == "Bash":
         return bool(WRAPUP_BASH.match(str(ti.get("command", ""))))
     return False
+
+
+def long_sleep(ti, limit):
+    """Seconds of the longest foreground sleep over the limit, else None."""
+    if not limit or ti.get("run_in_background"):
+        return None
+    secs = [float(n) * {"": 1, "s": 1, "m": 60, "h": 3600}[u] for n, u in SLEEP_RE.findall(str(ti.get("command", "")))]
+    return max(secs) if secs and max(secs) > limit else None
 
 
 def emit(obj):
@@ -236,6 +256,8 @@ def on_pre(d):
         if tool in SPAWN_TOOLS:
             on_spawn(d)
         return
+    if tool in HANDBACK_TOOLS:
+        return
     with Locked():
         rec = load_agent(aid, d.get("agent_type"), d.get("cwd"))
         rec["calls"] += 1
@@ -256,7 +278,14 @@ def on_pre(d):
                 rec["wrapup_used"] += 1                 # one commit of finished work, nothing else
             else:
                 decision = hit
+        nap = long_sleep(ti, rec["limits"].get("max_sleep", 0)) if tool == "Bash" and not decision else None
         save(agent_path(aid), rec)
+    if nap:
+        emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+              "permissionDecisionReason": f"agent-budget: a {nap:.0f}s foreground sleep only burns time. Start the long "
+              "job with run_in_background and do other work, wait for the condition itself (`kubectl wait`, "
+              "`curl --retry`, a short-interval loop with a timeout), or return PARTIAL naming what you wait for."}})
+        return
     if decision:
         kind, detail = decision
         if kind == "refusals":
@@ -276,7 +305,9 @@ def on_post(d):
     aid = d.get("agent_id")
     if not aid:
         return
-    tool = d.get("tool_name", "")
+    tool, ti = d.get("tool_name", ""), d.get("tool_input") or {}
+    if tool in HANDBACK_TOOLS:
+        return
     msgs = []
     with Locked():
         rec = load_agent(aid, d.get("agent_type"), d.get("cwd"))
@@ -284,6 +315,14 @@ def on_post(d):
         if tool in EDIT_TOOLS:
             rec["edits"] += 1
             progressed = True
+            path = str(ti.get("file_path") or ti.get("notebook_path") or "")
+            root = os.path.realpath(str(d.get("cwd") or ".")) + os.sep
+            if not NOT_CODE.search(os.path.realpath(path).replace(root, "", 1)):
+                rec["untested"] = True                      # code changed since the last passing build or test
+        cmd = str(ti.get("command", ""))
+        if tool == "Bash" and CHECK_RE.search(cmd) and not ti.get("run_in_background"):
+            if "|" not in cmd or not FAILED_RE.search(json.dumps(d.get("tool_response") or "")):
+                rec["untested"] = False
         if tool == "Bash":
             head = git_head(d.get("cwd"))
             if head and head != rec.get("head"):
@@ -345,11 +384,12 @@ def status(argv):
         idle = (now() - r.get("last_progress", r["started"])) / 60
         flag = "CAPPED:" + r["capped"]["kind"] if r.get("capped") else (
             "RUNAWAY" if (idle >= 20 and r["calls"] - r["calls_at_progress"] >= 10) or len(r["refusals"]) else
-            "WARN" if r.get("warned") else "ok")
+            "UNTESTED" if r.get("finished") and r.get("untested") else "WARN" if r.get("warned") else "ok")
         rows.append({"agent_id": r["agent_id"], "type": r.get("agent_type"), "state": "done" if r.get("finished") else "running",
                      "flag": flag, "calls": r["calls"], "calls_limit": L["calls_hard"], "minutes": round(mins, 1),
                      "minutes_limit": L["minutes_hard"], "since_progress": r["calls"] - r["calls_at_progress"],
                      "min_since_progress": round(idle, 1), "commits": r["commits"], "edits": r["edits"],
+                     "untested": bool(r.get("untested")),
                      "refusals": len(r["refusals"]), "last_refusal": (r["refusals"] or [None])[-1]})
     if as_json:
         print(json.dumps(rows, indent=1))
