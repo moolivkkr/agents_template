@@ -39,18 +39,18 @@ jobs:
     env:
       TARGET: ${{ github.event_name == 'push' && 'staging' || inputs.env }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Read eks.env
         run: |
           set -euo pipefail
           f="deploy/k8s/overlays/$TARGET/eks.env"
           grep -E '^(AWS_REGION|EKS_CLUSTER_NAME)=' "$f" >> "$GITHUB_ENV"
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: deploy-${{ env.TARGET }}-${{ github.run_id }}
-      - uses: aws-actions/amazon-ecr-login@v2   # docker login to ECR: crane reads the same credentials
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2 — docker login to ECR: crane reads the same credentials
       - name: Install kubectl and crane (pinned, checksum-verified)
         run: |
           set -euo pipefail
@@ -77,7 +77,7 @@ jobs:
           scripts/k8s/deploy.sh "$TARGET"
       - name: Deploy record
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: deploy-${{ env.TARGET }}-${{ github.run_id }}
           path: agent_state/deploy/

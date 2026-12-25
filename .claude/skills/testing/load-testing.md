@@ -354,7 +354,7 @@ load-test:
   runs-on: ubuntu-latest
   needs: [deploy-staging]
   steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
     - name: Install k6
       run: |

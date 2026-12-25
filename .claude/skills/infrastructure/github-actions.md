@@ -22,8 +22,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5          # or setup-node / setup-python
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5 — or setup-node / setup-python
         with:
           go-version-file: go.mod          # the toolchain file the versions table names; never a literal
           cache: true                      # keyed on go.sum
@@ -51,15 +51,15 @@ jobs:
       PHASE: ci
       DATABASE_URL: postgres://app:test@localhost:5432/app_test?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
           cache: true
       - run: mkdir -p agent_state/phases/ci/junit
       - run: <commands["test:unit"]>         # e.g. gotestsum --junitfile … -- -count=1 -race ./internal/...
       - run: <commands["test:integration"]>  # e.g. gotestsum --junitfile … -- -count=1 -tags=integration ./...
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()                         # keep results for passing and failing runs
         with:
           name: junit
@@ -69,7 +69,7 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: <commands.build>
       - name: Build Docker image
         run: docker build --build-arg GIT_SHA="${GITHUB_SHA::12}" -t "myapp:${GITHUB_SHA::12}" .
