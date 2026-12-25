@@ -34,7 +34,7 @@ Complete index of all agents in the SDLC pipeline.
 | Create migrations | `migration_agent` | `/develop` |
 | Audit code before implementation | `backend_audit_agent` | `/develop` Step 1 |
 | Audit UI before implementation | `ui_audit_agent` | `/develop` Step 1 (UI phases) |
-| Review code style/idioms | `code_reviewer_I` | `/develop` Step 5 |
+| Review code correctness | `code_reviewer_I` | `/develop` Step 5 |
 | Review architecture compliance | `code_reviewer_II` | `/develop` Step 5 |
 | Review security | `security_reviewer` | `/develop` Step 5 |
 | Verify tenant isolation | `tenant_isolation_verifier` | `/develop` Step 5 |
@@ -173,7 +173,7 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
 
 | Agent | Model/effort | Input | Output | Notes |
 |---|---|---|---|---|
-| `code_reviewer_I` | opus/high | guidelines, skill pack | code_review_I.md | Style, idioms, naming (pass 1 of 2) |
+| `code_reviewer_I` | opus/high | guidelines, skill pack | code_review_I.md | Correctness: logic, edge cases, races, failure paths |
 | `code_reviewer_II` | opus/high | guidelines, code_review_I.md | code_review_II.md | Architecture compliance (pass 2 of 2) |
 | `security_reviewer` | opus/high | guidelines, OWASP skill pack | security_review.md | OWASP Top 10, IDOR chains |
 | `tenant_isolation_verifier` | opus/high | handler + service files | isolation_report.md | tenantID trace through every route |
@@ -294,7 +294,7 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
         [mobile_test_agent → mobile_e2e_orchestrator]      (React Native: iOS + Android device matrix)
   W3v test_runner                                          (independent re-run; writer-vs-independent counts)
   W3.5 local deploy + health (web/API; mobile = binaries build, install, cold-launch)
-  W4  parallel: code_reviewer_I · code_reviewer_II (reads I's report if present) · security_reviewer ·
+  W4  parallel: code_reviewer_I · code_reviewer_II · security_reviewer ·
       dependency_scanner · code_quality_verifier · [tenant_isolation_verifier] · [accessibility_auditor] ·
       [mobile_platform_auditor] · [ui_standards_auditor] · [migration_safety_reviewer] · [breaking_change_reviewer] ·
       spec_impl_reconciler · spec_test_reconciler · acceptance_test_agent

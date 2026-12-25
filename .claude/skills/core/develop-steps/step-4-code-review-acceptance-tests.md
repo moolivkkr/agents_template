@@ -68,7 +68,7 @@ After spec compliance passes, run ALL remaining reviews in parallel to maximize 
 
 ```text
 Stage 4b (ALL PARALLEL):
-  ├─ code_reviewer_I     → style + idioms (reads language skill pack)
+  ├─ code_reviewer_I     → correctness: logic, edge cases, races, failure paths
   ├─ code_reviewer_II    → architecture compliance (reads IMPLEMENTATION_GUIDELINES)
   ├─ security_reviewer   → OWASP + adversarial property checks
   └─ dependency_scanner  → CVE + outdated packages

@@ -39,6 +39,13 @@ If the estimate is over **60 calls**, split the task:
 Several small agents in parallel cost less than one large one, because each starts with a small
 context.
 
+**Spawn the named role, not `general-purpose`.** Only named roles know to fetch their work list from the
+project graph (`sdlc-graph.py context --agent <role> --phase N`), load their skill packs and count for the
+roster. Before 2026-12, `general-purpose` agents did about ten times the work of named ones and re-read
+whole specs. If no role fits, put the `context` or `diff-context` command in the brief yourself.
+
+**Give each agent its reading list,** as paths and line spans, and ask for independent reads in one turn.
+
 ## 2. Every brief carries a BUDGET line
 
 Put one line in the spawn prompt, after the ground-truth line:
@@ -100,6 +107,8 @@ python3 .claude/hooks/agent-budget.py status        # running agents: calls, min
 - **`RUNAWAY`:** no progress for 20+ minutes with 10+ calls since the last commit or edit, or any
   refusal. Go to §5 now.
 - **`WARN`:** past a soft limit. It should return soon; check again at the next wake-up.
+- **`UNTESTED`** (`status --all`): it finished with code edits after its last passing build or test. Run the
+  build gate on its files before you accept the result; a report that says "done" isn't evidence.
 - **`CAPPED:<kind>`:** it is wrapping up. Wait for its return.
 
 **Never answer "still running" twice in a row without reading `status`.** "Tokens up, no new commit"
@@ -120,7 +129,8 @@ Record each step in `execution.jsonl`, with status `stopped` and the reason.
 Deploys, full test sweeps, dry runs and anything else over about 10 minutes run as a background
 script that writes a JUnit or sidecar file. Use a `Bash` call with `run_in_background`, or the
 project's runner.
-- No agent sleeps or polls through the run.
+- No agent sleeps or polls through the run. The hook denies a foreground `sleep` over `max_sleep` seconds
+  (default 120, `0` = off): waiting was the largest single use of shell time before this rule.
 - When it finishes, read the sidecar.
 - Wake an agent only for a failure, and give it only the failing slice: the test ID, the error and
   `file:line`, not the whole log.

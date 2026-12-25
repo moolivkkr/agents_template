@@ -37,7 +37,7 @@ OVERRIDES = {
     "acceptance_test_agent": {"upstream_remove": ["code_reviewer_II", "security_reviewer"],
                               "upstream_add": ["e2e_orchestrator"],
                               "runs_after_add": ["code_reviewer_II", "security_reviewer"]},
-    # code_reviewer_I and _II run in parallel in Track A; II de-duplicates against I's report IF it exists.
+    # code_reviewer_I and _II run in parallel in Track A and don't read each other's reports; runs_after only orders /review.
     "code_reviewer_II": {"upstream_remove": ["code_reviewer_I"], "runs_after_add": ["code_reviewer_I"]},
     # threat_model_agent both consumed and fed spec_writer (a 2-cycle). It runs in /plan after specs.
     "threat_model_agent": {"downstream_drop": ["spec_writer"]},
