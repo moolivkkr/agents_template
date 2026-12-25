@@ -1,6 +1,6 @@
 # Framework review for Claude Opus 5.6: findings and plan
 
-Author: Kishore Mooli. Date: 2026-12-25. Status: proposal, nothing implemented yet.
+Author: Kishore Mooli. Date: 2026-12-25. Status: Step 1 and part of Steps 2 to 5 implemented on branch `lab-tailnet`; no real phase has run on it yet.
 
 Six parallel review tracks covered the agent prompts, the pipeline, measured token use, the Claude platform,
 GitHub frameworks and published evidence, and missing capabilities. This replaces the ranked plan in
@@ -24,7 +24,42 @@ Labels: **[M]** measured or confirmed in code, **[E]** estimate, **[V]** vendor 
 Sample limits: 8,783 transcripts, 2026-09-29 to 2026-12-25, about 73% of cost from one workspace. It holds no complete
 named-agent `/develop` phase, so savings in that phase are not measured.
 
-## Step 1: fix defects
+## Why runs are long and working software comes late
+
+Shell time in 8,864 transcripts, summed across parallel agents and including permission waits. Categories come from
+matching command text, so treat them as approximate [M].
+
+| Category | Hours | Share |
+|---|---|---|
+| Sleeping, polling, waiting | 536 | 32.5% |
+| Searching and reading | 328 | 19.9% |
+| Git | 327 | 19.8% |
+| Tests | 316 | 19.1% |
+| Build and deploy | 101 | 6.1% |
+| Install, gate, project graph | 20 | 1.3% |
+
+Three causes, each now addressed in the framework:
+
+1. **Waiting.** The budget hook refuses a foreground sleep over 2 minutes in a subagent.
+2. **Nothing ran until every layer was finished.** `/develop` now builds, deploys and drives one thin workflow first
+   (the "First working slice" in PHASE_PLAN.md) before the rest of the phase.
+3. **"Done" did not mean "works".** An agent that ends with code edits after its last passing build or test is
+   flagged `UNTESTED`, and its contract calls that result `PARTIAL`.
+
+## The SQLite index and Graphify
+
+**Our index (`sdlc-graph`, SQLite + FTS5) works as a gate and is barely used to save reading.** It appears in 397 of
+8,864 transcripts: 871 `tc` calls and 244 `gate` calls, against 64 `context` and 22 `diff-context` [M]. The likely
+reason is that most work ran on `general-purpose` agents, which are never told to ask it for a work list. The
+orchestrator and supervision rules now require named roles. Its free-text search stays off: in the October A/B test it
+used 31.6% more tokens (84 runs, accuracy 0.96 to 0.99) [M].
+
+**Graphify is not adopted as a token saver.** Its "70x" figure compares with loading every raw file [V]. In one user's
+report on its tracker (issue 5640), 24 builds used 37.5% more tokens for the same pass rate. Our gate
+would still need its own requirement and test-case links. A code-only trial on one large repo is optional; keep it
+only if total tokens fall by 20% or more with no loss of accuracy.
+
+## Step 1: fix defects (done)
 
 | Defect | Where | Checked |
 |---|---|---|
@@ -42,12 +77,14 @@ named-agent `/develop` phase, so savings in that phase are not measured.
 | Planner says database/migration and backend/API run in parallel; they must not | `project_planner.md:98` | code |
 | `/rules-board-edr` points to a folder that is not in this repo | `rules-board-edr.md:20` | code |
 
-Each fix gets a regression test.
+All 13 are fixed. The hook, SHA-pin, regex, `/workstream` and resume fixes have regression tests in
+`tests/workflow-fixes.test.sh` and `tests/agent-budget.test.sh`. The rest are instruction changes, checked by reading.
+`trivy-action` is pinned to 0.35.0, which the March 2026 advisory (GHSA-69fq-xp46-6x23) lists as not affected.
 
 ## Step 2: upgrade, then record a baseline
 
 - Upgrade the PATH CLI to 2.1.354 or later.
-- Add CI that runs `tests/run-all.sh`.
+- Done: CI workflow (`.github/workflows/tests.yml`; not run on GitHub yet) and suites run in parallel.
 - Record tokens and confirmed findings per agent in the ledger.
 - Score three eval tasks, three runs each, including the 12 core agents and 2 templates moved to Sonnet in October.
 - Run Anthropic's `/doctor prompt-audit` as a cross-check.
@@ -69,11 +106,13 @@ A large planning phase would fall about 12-15%.
 
 ## Step 4: slim the prompts, with an eval after each group
 
-- Shorten the shared contract from 724 to about 280 words. It stays in each agent: moving it to a hook saves no tokens.
+- Done: shared contract shortened from 724 to 436 words. It stays in each agent: moving it to a hook saves no tokens.
 - Cut about 125 ritual checklist items ("the count is real"). Keep the 244 job-specific completion checks.
-- Core agents: 202K words to about 110-125K [E].
+- Core agents: 202K words, now 181K [M]; the target is about 110-125K [E].
 - Collapse three descriptions of `/develop` (33K words) into one of about 9K [E], with bookkeeping in a script.
-- Turn `code_reviewer_I` into a correctness reviewer; leave style to linters.
+- Done: `code_reviewer_I` is a correctness reviewer; style is left to linters. In one trial each on a small Go
+  file with 14 planted bugs, the old and new prompts found the same 13 as BLOCKING. So the rewrite is shorter with no
+  loss seen, but it did not find more on this easy sample.
 - Reviewers lose Edit, but keep Write for their reports.
 - Merge: BRD agents 4 to 1, diagram agents 5 to 1, demo setup and check 2 to 1, `/recon` + `/reconcile` + `/converge`
   to 1, and the eight rules commands to 1 optional pack.
@@ -93,7 +132,11 @@ like Opus 5 and Fable 5 [V]. The Opus 5.6 guide itself says to keep 5.5 prompts 
 | Settle contracts first in `/plan`, then specs, UI and threat model together | ~11 serial steps to 6 |
 | Cache the gate's own test result by commit | Unit suite 6 runs to 3 |
 
-Database, migration, backend and API stay in order. Parallel work saves time, not tokens.
+Done: the planner writes a task graph (task, files, dependencies). `plan-tasks.py` turns it into batches in which no two
+tasks depend on each other or share a file. Batches run in worktrees and merge in table order, with a build after each.
+The idea comes from GSD and Kiro.
+
+Within one component, database, migration, backend and API stay in order. Parallel work saves time, not tokens.
 
 ## Step 6: new capabilities, in order
 
@@ -122,7 +165,8 @@ team, `phase_context.md`, PROJECT_FACTS and DECISIONS, dev-to-qa image promotion
 
 ## Not verified
 
-- The quality effect of any proposed cut, and all savings in `/develop`.
+- Speed or token savings from these changes. The first real `/develop` phase should be compared with an earlier one.
+- The quality effect of the prompt cuts, beyond that small reviewer trial.
 - Whether removing the Skill tool removes its listing.
 - Whether compaction has harmed one of our own runs.
 - Whether the sandbox works with Docker and Lima here.
