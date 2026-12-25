@@ -213,7 +213,7 @@ only if total tokens fall by 20% or more with no loss of accuracy.</p>
 <li>Core agents: 202K words, now 181K [M]; the target is about 110-125K [E].</li>
 <li>Collapse three descriptions of <code>/develop</code> (33K words) into one of about 9K [E], with bookkeeping in a script.</li>
 <li>Done: <code>code_reviewer_I</code> is a correctness reviewer; style is left to linters. In one trial each on a small Go
-  file with 14 planted bugs, the old and new prompts found the same 13 as BLOCKING. So the rewrite is shorter with no
+  file with 14 planted bugs, the old and new prompts found all 14 (13 BLOCKING, 1 WARNING). So the rewrite is shorter with no
   loss seen, but it did not find more on this easy sample.</li>
 <li>Reviewers lose Edit, but keep Write for their reports.</li>
 <li>Merge: BRD agents 4 to 1, diagram agents 5 to 1, demo setup and check 2 to 1, <code>/recon</code> + <code>/reconcile</code> + <code>/converge</code>

@@ -111,7 +111,7 @@ A large planning phase would fall about 12-15%.
 - Core agents: 202K words, now 181K [M]; the target is about 110-125K [E].
 - Collapse three descriptions of `/develop` (33K words) into one of about 9K [E], with bookkeeping in a script.
 - Done: `code_reviewer_I` is a correctness reviewer; style is left to linters. In one trial each on a small Go
-  file with 14 planted bugs, the old and new prompts found the same 13 as BLOCKING. So the rewrite is shorter with no
+  file with 14 planted bugs, the old and new prompts found all 14 (13 BLOCKING, 1 WARNING). So the rewrite is shorter with no
   loss seen, but it did not find more on this easy sample.
 - Reviewers lose Edit, but keep Write for their reports.
 - Merge: BRD agents 4 to 1, diagram agents 5 to 1, demo setup and check 2 to 1, `/recon` + `/reconcile` + `/converge`
