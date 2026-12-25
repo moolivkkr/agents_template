@@ -33,8 +33,10 @@ read-only commands like ls/cat/grep still run); --allowedTools Read Grep Glob + 
 --setting-sources project (the user's and the project's local allow rules do not apply);
 --no-session-persistence; --max-budget-usd per run.
 """
-import argparse, hashlib, json, os, random, statistics, subprocess, sys, time
+import argparse, hashlib, json, os, random, re, statistics, subprocess, sys, time
 
+DEFAULT_BASH = "python3 .claude/hooks/sdlc-graph.py *"
+TOOL_NAMES = re.compile(r"sdlc-graph(\.py)?|graphify", re.I)      # masked in the grading sheet
 SUFFIX = "\n\n(Answer concisely, citing file paths. This is a read-only question: do not modify any file.)"
 
 
@@ -101,9 +103,13 @@ def parse_stream(path):
 
 def run_one(arm_dir, prompt, a, raw_path):
     cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
-           "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "Glob", f"Bash({a.allow_bash})",
+           "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "Glob", *[f"Bash({b})" for b in a.allow_bash or [DEFAULT_BASH]],
            "--permission-mode", "dontAsk", "--permission-prompts", "none", "--setting-sources", "project",
            "--no-session-persistence", "--max-budget-usd", str(a.per_run_usd)]
+    if a.append_claude_md:                       # untrusted folders (a fresh clone) don't load CLAUDE.md themselves
+        p = os.path.join(arm_dir, "CLAUDE.md")
+        if os.path.exists(p):
+            cmd += ["--append-system-prompt", "# Project instructions (CLAUDE.md)\n\n" + open(p).read()]
     if a.model:
         cmd += ["--model", a.model]
     env = dict(os.environ)
@@ -165,7 +171,7 @@ def cmd_sheet(a):
         gid = hashlib.sha1(f"{a.seed}{r['qid']}{r['arm']}{r['rep']}".encode()).hexdigest()[:8]
         mp[gid] = {"qid": r["qid"], "arm": r["arm"], "rep": r["rep"]}
         q = qs.get(r["qid"], {})
-        ans = (r.get("answer") or "").replace("sdlc-graph.py", "<tool>").replace("sdlc-graph", "<tool>")
+        ans = TOOL_NAMES.sub("<tool>", r.get("answer") or "")
         lines += [f"## {r['qid']} · {gid}", f"**Q:** {q.get('question', '')}", f"**Key:** {q.get('key', '')}",
                   f"**Grade rule:** {q.get('grade', '')}", "", "```", ans.strip()[:3000], "```", ""]
     open(os.path.join(a.out, "grading-sheet.md"), "w").write("\n".join(lines))
@@ -257,7 +263,9 @@ def main():
     r.add_argument("--questions", required=True); r.add_argument("--arm", action="append", required=True)
     r.add_argument("--reps", type=int, default=1); r.add_argument("--out", required=True)
     r.add_argument("--budget-usd", type=float, default=25.0); r.add_argument("--per-run-usd", type=float, default=1.5)
-    r.add_argument("--model"); r.add_argument("--allow-bash", default="python3 .claude/hooks/sdlc-graph.py *")
+    r.add_argument("--model"); r.add_argument("--allow-bash", action="append", help=f"repeatable; default {DEFAULT_BASH!r}")
+    r.add_argument("--append-claude-md", action="store_true", help="pass each arm's CLAUDE.md explicitly: Claude Code "
+                   "doesn't load it in a folder that was never trusted, which silently un-treats an arm")
     r.add_argument("--only"); r.add_argument("--dry-run", action="store_true"); r.add_argument("--timeout", type=int, default=900)
     r.add_argument("--cache-ttl", default="5m", help="CLAUDE_CODE_PROMPT_CACHE_TTL for the runs (cost only; '' = CLI default)")
     s = sp.add_parser("sheet"); s.add_argument("--out", required=True); s.add_argument("--questions"); s.add_argument("--seed", type=int, default=7)

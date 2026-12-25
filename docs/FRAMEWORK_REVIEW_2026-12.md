@@ -54,10 +54,12 @@ reason is that most work ran on `general-purpose` agents, which are never told t
 orchestrator and supervision rules now require named roles. Its free-text search stays off: in the October A/B test it
 used 31.6% more tokens (84 runs, accuracy 0.96 to 0.99) [M].
 
-**Graphify is not adopted as a token saver.** Its "70x" figure compares with loading every raw file [V]. In one user's
-report on its tracker (issue 5640), 24 builds used 37.5% more tokens for the same pass rate. Our gate
-would still need its own requirement and test-case links. A code-only trial on one large repo is optional; keep it
-only if total tokens fall by 20% or more with no loss of accuracy.
+**Graphify: measured, and not better than our own index.** In 108 sessions on two of our repos, asking how code is
+connected, both tools cut tokens by about 22% on average against plain search, and every answer was correct in all
+three arms [M]. Graphify's "70x" figure compares with loading every raw file [V]. Our index stays, and its `consumers`
+and `impact` commands should be used for structural questions in every session, not only inside `/develop`. Its import
+lookup misses `from package import module` and needs a fix. Neither tool has been measured on building features.
+Details: [evals/graphify](evals/graphify/README.md).
 
 ## Step 1: fix defects (done)
 
