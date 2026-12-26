@@ -40,9 +40,8 @@ fi
 echo "Review scope: $SCOPE"
 ```
 
-Load context:
-- `docs/BRD.md`
-- `docs/IMPLEMENTATION_GUIDELINES.md`
+Load context (the reviewers get the BRD, guidelines and spec text in their own briefs, so don't open those documents for them; name the
+phase and the component in each prompt):
 - `agent_state/agent_registry.json` (for active skill packs)
 
 ---

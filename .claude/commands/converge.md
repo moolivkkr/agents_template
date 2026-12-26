@@ -57,10 +57,11 @@ fi
 echo "Converge scope: $SCOPE_LABEL"
 ```
 
-Load:
-- `docs/PROJECT_FACTS.md` (Tier 0 — always)
-- `docs/BRD.md` (FR-*, NFR-*, OBJ-*)
-- The TRDs / UI specs / data contracts in `$SPEC_DIR`
+Load, for each phase in scope, the brief of the role that compares specs with code, and Read every file it names. It holds the facts, the
+decisions, this phase's requirements and every spec section except test inventories, plus which endpoints and types already have code:
+```bash
+python3 .claude/hooks/sdlc-graph.py brief --phase N --agents spec_impl_reconciler
+```
 - The TC-* inventory for the scope
 - Tier 2 codebase KB via `memory-as-tools.md` (focused reads, not whole-dir)
 

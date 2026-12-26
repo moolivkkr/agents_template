@@ -230,7 +230,8 @@ When iterating on the fix, these constraints are absolute:
 
 ## Step 5 — Scoped Review
 
-**Single-layer review only** — not the full 4-layer review from `/develop`.
+**Single-layer review only** — not the full 4-layer review from `/develop`. Start the prompt with `PHASE=${PHASE}. Component: ${COMPONENT}.`:
+the reviewer's brief is made from it.
 
 ### If `--security` flag:
 

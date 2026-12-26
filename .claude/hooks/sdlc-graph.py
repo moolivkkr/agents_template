@@ -2921,16 +2921,17 @@ def cmd_context(g, a):
 
 # ── brief: one file per agent with the text it needs, so nobody reads whole documents to find their part ──
 # Parts: ctx = phase_context.md; req = this phase's requirements from the BRD; plan, disc, guide = whole files; spans = the
-# role's own spec sections (context); specs / contracts / screens = whole spec files of that kind; diff = changed symbols.
+# role's own spec sections (context); specs / contracts / screens = whole spec files of that kind; small = whole specs up to
+# SMALL_SPECS_CHARS, else line ranges; diff = changed symbols.
 BRIEF_PARTS = {
     "phase_assumptions_analyzer": "req guide", "decision_researcher": "req", "project_planner": "req guide disc",
     "threat_model_agent": "ctx specs", "spec_writer": "ctx plan disc req guide contracts", "ux_designer": "ctx disc contracts",
     "spec_verifier": "ctx req plan disc guide specs", "brd_spec_reconciler": "ctx req plan disc guide specs", "plan_goal_verifier": "ctx req plan disc guide specs",
     "design_quality_reviewer": "ctx req plan specs", "adr_agent": "disc specs",
     "backend_audit_agent": "ctx spans", "ui_audit_agent": "ctx spans",
-    "code_reviewer_I": "req specs diff", "code_reviewer_II": "guide plan contracts diff", "security_reviewer": "ctx contracts diff",
+    "code_reviewer_I": "req specs diff", "code_reviewer_II": "guide plan small contracts diff", "security_reviewer": "ctx contracts diff",
     "breaking_change_reviewer": "plan contracts diff", "acceptance_test_agent": "req spans", "e2e_orchestrator": "spans",
-    "spec_impl_reconciler": "req spans", "spec_test_reconciler": "plan", "dependency_scanner": "guide", "test_runner": "",
+    "spec_impl_reconciler": "req spans", "spec_test_reconciler": "plan small contracts", "dependency_scanner": "guide", "test_runner": "",
     "accessibility_auditor": "spans", "ui_standards_auditor": "spans", "code_quality_verifier": "spans",
     "tenant_isolation_verifier": "spans", "migration_safety_reviewer": "spans", "reliability_agent": "ctx diff",
     "performance_agent": "ctx spans", "system_test_agent": "plan spans",
@@ -2960,6 +2961,7 @@ BRIEF_MAX_CHARS = int(os.environ.get("SDLC_BRIEF_MAX_TOKENS", "70000")) * 4
 # specs and 14 planted contradictions, 2 runs each: one reader found 13 and 13, split readers 13 and 14, at twice the time and cost.
 WHOLE_READERS = ("spec_verifier", "brd_spec_reconciler", "plan_goal_verifier", "design_quality_reviewer")
 WHOLE_MAX_CHARS = max(BRIEF_MAX_CHARS, 130000 * 4)
+SMALL_SPECS_CHARS = 25000 * 4
 BRIEF_PART_CHARS = 25000                                 # a shell command's output is cut to a preview at 30,000 characters
 
 
@@ -3029,14 +3031,28 @@ def brief_focus(g, phase, words):
     have = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') AND phase=? ORDER BY file", phase) if d["file"].endswith(".md")]
     shared = re.compile(r"/(data-contracts|api-contracts|README|INDEX|index|archetype-mapping)\.md$")
     own = [f for f in have if not shared.search(f)]
-    specs = [f for f in own if re.search(rf"(?<![\w-]){re.escape(os.path.basename(f))}(?!\w)", words)]
-    if len(specs) == len(own):                             # names every spec: it works on the whole phase
+    named = lambda fs: [f for f in fs if re.search(rf"(?<![\w-]){re.escape(os.path.basename(f))}(?!\w)", words)]
+    specs = named(own)
+    if not specs:                                          # "Component: provisioning" is provisioning.md or provisioning-api.md
+        slug = lambda s: re.sub(r"[\W_]+", "-", s.lower()).strip("-")
+        earlier = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') ORDER BY phase DESC, file") if d["file"].endswith(".md") and not shared.search(d["file"])]
+        for c in re.findall(r"(?i)\bcomponent\s*[:=]\s*[`\"']?([\w-]+(?: [\w-]+)?)", words):
+            for name in (slug(c), slug(c.split()[0])):
+                hit = next((x for x in ([f for f in fs if re.match(re.escape(name) + r"(-|\.|$)", slug(os.path.basename(f)[:-3]))] for fs in (own, earlier)) if x), [])
+                if hit:
+                    specs += [f for f in hit if f not in specs]; break
+    whole_phase = re.search(r"/specs/\*|\ball (?:the |phase \d+ )*specs\b", words)
+    if own and len(set(specs) & set(own)) == len(own) or whole_phase:      # names every spec, or specs/*: it works on the whole phase
         specs = []
     ids = set()
     for m in re.finditer(r"\b(FR-[A-Z0-9-]*?)(\d+)(?:\s*(?:to|through|\.\.|–|-)\s*(?:\1)?(\d+))?\b", words):
         lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
         if hi - lo < 200:
             ids |= {f"{m.group(1)}{x:0{len(m.group(2))}d}" for x in range(lo, max(lo, hi) + 1)}
+    mine = {e["src"][4:] for e in g.edges("rel='assigned_to' AND dst=?", f"phase:{phase}")}
+    if mine and not specs:                                 # "FR-009..FR-024 are later phases" doesn't make them this agent's subject
+        ids &= mine
+        ids = set() if ids == mine or whole_phase else ids
     for f in specs:
         own = {e["dst"][4:] for e in g.edges("file=? AND rel='covers'", f) if e["dst"].startswith("req:")}
         ids |= own or {e["dst"][4:] for e in g.edges("file=? AND rel='mentions_req'", f) if e["dst"].startswith("req:")}
@@ -3082,6 +3098,10 @@ def write_brief(g, a, phase, role):
             add(f"{P}/DESIGN_INDEX.md")
             if focus:
                 for f in [f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md"]:
+                    add(f)
+        elif x == "small":                                 # the specs in full when they are its component's or short; else line ranges
+            if focus or sum(len(l) + 1 for f in specs for l in doc_lines(g, f)) <= SMALL_SPECS_CHARS:
+                for f in focus or specs:
                     add(f)
         elif x == "contracts":
             for f in [f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md"]:
@@ -3129,13 +3149,20 @@ def write_brief(g, a, phase, role):
         if big is None or len(body[big]) < 8000:
             break
         maps.append(re.match(r"## (\S+)", body[big]).group(1)); del body[big]
-    whole = sorted(set(specs) - {i[0] for i in inc}) if focus or len(parts) and "specs" in parts else []
-    for f in maps + whole:
+    whole = sorted(set(specs) - {i[0] for i in inc}) if focus or {"specs", "small"} & set(parts) else []
+    # Every brief points to all main documents, so an agent opens the section it needs instead of the document
+    got = {i[0] for i in inc} | set(maps) | set(whole)
+    other = [f for f in ("docs/BRD.md", "docs/IMPLEMENTATION_GUIDELINES.md", f"{P}/PHASE_PLAN.md", f"{P}/phase_context.md", f"{P}/threat-model.md",
+                         f"agent_state/phases/{phase}/reports/threat_model.md", f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md",
+                         # a component specified in an earlier phase: that phase's contracts
+                         *sorted({f"{os.path.dirname(x)}/{c}-contracts.md" for x in focus for c in ("data", "api")} - {f"{P}/specs/{c}-contracts.md" for c in ("data", "api")}))
+             if have(f) and f not in got]
+    for f in maps + whole + other:
         body.append(f"## Map of {f} (not quoted here: open the sections you need by line range)\n\n{doc_map(g, f)}")
     if left and "docs/BRD.md" not in maps:
         body.append("## Map of the other requirements in docs/BRD.md (open one by line range when your work touches it)\n\n"
                     + "\n".join(f"{s}-{e} {doc_lines(g, 'docs/BRD.md')[s - 1].lstrip('# ')[:110]}" for _, s, e in left))
-    rest = sorted(set(specs) - {i[0] for i in inc} - set(whole))
+    rest = sorted(set(specs) - {i[0] for i in inc} - set(whole) - set(maps) - set(other))
     if rest:
         note.append("Specs with no part quoted here: " + ", ".join(rest) + ".")
     chunks, cur = [], "\n".join(note)
@@ -3166,7 +3193,7 @@ def write_brief(g, a, phase, role):
     part = [f for f, whole_ in inc if not whole_ and "/" in f and f not in maps]
     tell = lambda fs: ", ".join(f.replace(f"{P}/", "").replace(f"agent_state/phases/{phase}/", "") for f in fs)
     return (f"BRIEF {role}: {' '.join(paths)} (~{sum(map(len, chunks)) // 4:,} tokens)" + (f" HOLDS in full: {tell(held)}" if held else "")
-            + (f"; the parts you need of: {tell(part)}" if part else ""))
+            + (f"; the parts you need of: {tell(part)}" if part else "") + (f"; line ranges for: {tell(maps + whole + other)}" if maps + whole + other else ""))
 
 
 def cmd_brief(g, a):

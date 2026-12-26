@@ -86,7 +86,10 @@ Component: ${COMPONENT}
 
 ## Step 2 — Read Spec (Expected Behavior)
 
-Read the component's spec file (from `docs/design/phases/${PHASE}/`):
+Find the sections that define the behaviour, then read those lines of the component's spec (from `docs/design/phases/${PHASE}/`):
+```bash
+python3 .claude/hooks/sdlc-graph.py find "<the symptom in the spec's words>; <the feature>"
+```
 
 Extract:
 - **Expected behavior** for the affected route/feature

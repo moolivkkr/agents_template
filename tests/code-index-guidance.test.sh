@@ -30,7 +30,7 @@ for c in diagnose:flow hotfix:impact review:consumers; do
   ok "/${c%%:*} uses ${c##*:}" 'grep -q "sdlc-graph.py '"${c##*:}"'\|sdlc-graph.py.*'"${c##*:}"'" .claude/commands/'"${c%%:*}"'.md'
 done
 for c in consumers impact flow; do ok "sdlc-graph.py has $c" 'python3 .claude/hooks/sdlc-graph.py '"$c"' --help >/dev/null'; done
-ok "\`find\` stays off by default" '! grep -rn "sdlc-graph.py find" .claude/agents .claude/skills/core/agent-common.md'
+ok "every agent and template is told to look documents up with find and trace" '[ -z "$(grep -L "other words>" .claude/agents/core/*.md .claude/agents/templates/*.tmpl)" ]'
 # every agent is either given a brief or listed with the reason it needs none
 ok "every agent and template is classified: brief or no brief" 'python3 - <<"PY"
 import glob, importlib.util, os, sys
@@ -62,6 +62,22 @@ ok "scoped brief: agents with one role that start together are each offered both
 ok "scoped brief: a developer gets its whole spec, not only the sections with test rows" 'spawn backend_developer "Build specs/billing.md"; cat "$BD"/backend_developer__billing_*.md | grep -q "billing text"'
 spawn unit_test_agent "Test FR-001 to FR-002"
 ok "scoped brief: requirement ranges in the prompt are understood" 'T=$(cat "$BD"/unit_test_agent__FR_001_FR_002_*.md); T2=$(spawn spec_writer "Write the spec for FR-002 to FR-003"; cat "$BD"/spec_writer__FR_002_FR_003_*.md); grep -q "beta requirement" <<<"$T2" && grep -q "gamma requirement" <<<"$T2" && ! grep -q "^[0-9]*| alpha" <<<"$T2"'
+ok "scoped brief: specs/* means the whole phase, whatever file is named next to it" 'L=$(cd "$B"; python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents brd_spec_reconciler --focus "Compare docs/design/phases/1/specs/*.md INCLUDING orders.md with the BRD"); grep -q "HOLDS in full: .*specs/billing.md.*specs/orders.md" <<<"$L"'
+ok "scoped brief: requirements of later phases named as out of scope do not narrow it" '(cd "$B"; python3 - <<PY
+import argparse, importlib.util, unittest.mock as k
+s = importlib.util.spec_from_file_location("g", ".claude/hooks/sdlc-graph.py"); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+class G:
+    def nodes(self, q, *a): return [{"file": f"docs/design/phases/1/specs/{x}.md"} for x in ("orders", "billing-api")]
+    def edges(self, q, *a): return [{"src": f"req:FR-00{n}", "dst": "phase:1"} for n in (1, 2)] if "assigned_to" in q else []
+f = lambda t: m.brief_focus(G(), 1, t)
+assert f("FR-003..FR-009 are later phases") == ([], set()), f("FR-003..FR-009 are later phases")
+assert f("Check FR-001 to FR-002 with the code") == ([], set())
+assert f("Only FR-002") == ([], {"FR-002"})
+assert f("Component: billing. Review the code")[0] == ["docs/design/phases/1/specs/billing-api.md"]
+assert f("Component: shipping. Review the code")[0] == []
+PY
+)'
+ok "reviewers that compare with the specs hold them when they are short" '(cd "$B"; for r in code_reviewer_II spec_test_reconciler; do python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents $r | grep -q "HOLDS in full: .*specs/billing.md.*specs/orders.md" || exit 1; done)'
 ok "split: a small phase is one group; a large one is split with every spec in exactly one group" '(cd "$B"; python3 .claude/hooks/sdlc-graph.py split --phase 1 | grep -q "1 group" && [ "$(python3 .claude/hooks/sdlc-graph.py split --phase 1 --tokens 20 | grep -c "^group")" = 2 ])'
 ok "brief hook: says which documents the brief holds, before the agent opens anything" 'start spec_verifier | grep -q "HOLDS in full: .*specs/billing.md"'
 ok "main session brief: facts, and a map with line ranges instead of the documents" '(cd "$B"; python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents main_session >/dev/null; T=$(cat agent_state/graph/briefs/phase-1/main_session.md); grep -q "Map of docs/BRD.md" <<<"$T" && grep -q "^5-7   Totals" <<<"$T" && ! grep -q "billing text\|alpha" <<<"$T")'
@@ -115,7 +131,7 @@ def call(i, cmd, res):
     rows.extend([r, r])                                     # real logs repeat results
 name = "loadTotals"
 db = sqlite3.connect(root + "/agent_state/graph/graph.sqlite"); db.execute("INSERT INTO nodes(id, kind, name, file) VALUES ('s1', 'symbol', ?, 'src/totals.ts')", (name,)); db.commit()
-call("a", "cat docs/PROJECT_FACTS.md", "x" * 4000)
+call("a", "cat docs/BRD.md", "x" * 4000)
 call("b", f"grep -rn '{name}' src", "y" * 400)
 call("c", "grep -n 'FR-001' docs/BRD.md | head", "z" * 400)
 call("d", "npm test | grep FAIL; grep -rn 'TODO' src; grep -n x run.log; grep -rn foo .claude/hooks", "ok")

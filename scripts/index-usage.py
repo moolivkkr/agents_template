@@ -171,7 +171,8 @@ def scan(f, root, agent, known, due, exempt, main=False):
                 if kind == "whole":
                     p = os.path.join(root, what)
                     cost = min(os.path.getsize(p) // 4 if os.path.exists(p) else tok, tok)
-                    if agent in exempt or os.path.basename(what) in cur["wrote"]:
+                    must = what in ("docs/PROJECT_FACTS.md", "docs/DECISIONS.md") and what not in cur["held"]      # ground truth: always read in full
+                    if must or agent in exempt or os.path.basename(what) in cur["wrote"]:
                         cur["by_design"] += 1; continue
                     kind = "re-read" if what in cur["held"] else "whole"
                 elif agent in exempt or (kind == "text" and all(os.path.basename(d) in cur["wrote"] for d in DOC.findall(what)) and DOC.search(what)):
@@ -209,7 +210,10 @@ def load(project, logs=None, since=""):
         except (OSError, ValueError):
             j = {}
         for r in scan(f, root, j.get("agentType", "?").split(":")[-1], known, due, exempt):
-            r["task"] = j.get("description", ""); m = re.search(r"phase (\d+)", r["task"], re.I)
+            r["task"] = j.get("description", "")
+            if re.match(r"re-?(check|verif|review|run|audit)", r["task"], re.I):   # a second look reads its own report and the diff, not the brief
+                r["miss"] = [m for m in r["miss"] if m["kind"] != "unread"]
+            m = re.search(r"phase (\d+)", r["task"], re.I)
             r["phase"] = r["phase"] or (int(m.group(1)) if m else None); rows.append(r)
     for f in glob.glob(logs + "/*.jsonl"):
         for r in scan(f, root, "main session", known, due, exempt, main=True):
@@ -270,8 +274,8 @@ def main():
     ap.add_argument("--logs", help="session log folder (default: this project's folder in ~/.claude/projects)")
     a = ap.parse_args()
     rows = load(a.project, a.logs, a.since)
-    if not any(not r["step"].startswith("main") for r in rows):
-        print("no agent logs for " + a.project); return 2
+    if not rows:
+        print("no session logs for " + a.project); return 2
     bad = [(r, [m for m in r["miss"] if m["kind"] == "unread"], [m for m in r["miss"] if m["kind"] == "re-read"]) for r in rows]
     bad = [x for x in bad if x[1] or sum(m["tok"] for m in x[2]) > 2000]
     if a.json:

@@ -37,6 +37,10 @@ CODE INDEX — to learn who uses something, what a change reaches, or how a requ
   impact <symbol | file>                                    callers of callers, endpoints, tests to run
   flow <symbol | "METHOD /path">                            route → handler → service → repository → tables
 `callers` are resolved; check `possible_callers` yourself. Search text for strings, config and comments, or if it fails.
+DOCUMENTS (BRD, guidelines, plans, specs): in any command, before you open one, run
+`python3 .claude/hooks/sdlc-graph.py brief --phase N --agents main_session` and Read the files it names: facts and decisions in full,
+and the line range of every section of the rest. Open sections by line range, and look a topic up with
+`python3 .claude/hooks/sdlc-graph.py find "<words>; <other words>"`. Agents you start get their own text: don't read documents for them.
 
 INDEX
 fi
