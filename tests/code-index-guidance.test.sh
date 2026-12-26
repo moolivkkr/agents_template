@@ -50,6 +50,8 @@ ok "brief hook: twelve agents starting together all get one" '
   [ "$(cat "$W"/h.* | grep -c "BRIEF ")" = 12 ] && [ ! -e "$B/agent_state/graph/briefs-errors.log" ]'
 mkdir -p "$B/agent_state/autonomous"; echo "{\"active\":true,\"status\":\"running\",\"phase\":1,\"next_step\":\"accept\"}" > "$B/agent_state/autonomous/run.json"
 ok "brief hook: none while /accept covers every phase" '[ -z "$(hook acceptance_test_agent)" ]'
+echo "{\"active\":true,\"status\":\"running\",\"phase\":0,\"next_step\":\"init\"}" > "$B/agent_state/autonomous/run.json"
+ok "brief hook: during /init (phase 0) the first phase 1 agents get one" 'hook phase_assumptions_analyzer | grep -q "BRIEF phase_assumptions_analyzer"'
 rm "$B/agent_state/autonomous/run.json"; touch "$B/agent_state/phases/1/gate.passed"
 ok "brief hook: none when no phase is open" '[ -z "$(hook unit_test_agent)" ]'
 # the usage checker, on made-up session logs

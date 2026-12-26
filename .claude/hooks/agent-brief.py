@@ -19,9 +19,8 @@ def phase_of(root):
     if run.get("active") and run.get("status") == "running":
         if "accept" in (run.get("next_step"), run.get("step")):
             return None
-        if str(run.get("phase") or "").isdigit() and int(run["phase"]) > 0:
-            return int(run["phase"])
-        return None
+        n = str(run.get("phase") or 0)
+        return max(1, int(n)) if n.isdigit() else None     # /init is phase 0 and starts phase 1's first agents
     ns = {int(m.group(1)) for p in glob.glob(os.path.join(root, "docs/design/phases/*/")) + glob.glob(os.path.join(root, "agent_state/phases/*/"))
           for m in [re.search(r"/(\d+)/$", p)] if m and m.group(1) != "0"}
     open_ = [n for n in ns if not os.path.exists(os.path.join(root, f"agent_state/phases/{n}/gate.passed"))]
