@@ -54,7 +54,7 @@ ok "brief hook: twelve agents starting together all get one" '
 ok "orchestrator: no fix round before the last first review, test changes checked before 3v" '
   O=.claude/commands/develop-orchestrator.md; grep -q "No fix round before the last first review" $O &&
   [ "$(grep -n "^### Before 3v" $O | cut -d: -f1)" -lt "$(grep -n "^### Wave 3 Verification" $O | cut -d: -f1)" ]'
-ok "gate: final claims are requirements, and a refuted requirement still blocks" 'grep -q "as a requirement the product must meet" .claude/skills/core/gate-verification.md && grep -q "Majority-refute → the item fails" .claude/skills/core/gate-verification.md'
+ok "gate: final claims are requirements, and a refuted requirement still blocks" 'grep -q "as a requirement the product must meet" .claude/skills/core/gate-verification.md && grep -q "limits word for word from the requirement" .claude/skills/core/gate-verification.md && grep -q "Majority-refute → the item fails" .claude/skills/core/gate-verification.md'
 # the early test-change check, exactly as the orchestrator prints it
 Q="$W/q"; mkdir -p "$Q/.claude/hooks" "$Q/agent_state/phases/1" "$Q/e2e"; cp .claude/hooks/*.py "$Q/.claude/hooks/"; git -C "$Q" init -q; echo x > "$Q/a"; git -C "$Q" add a; git -C "$Q" -c user.name=t -c user.email=t@t commit -qm a
 git -C "$Q" rev-parse HEAD > "$Q/agent_state/phases/1/base_sha"; awk '/^### Before 3v/{s=1} s&&/^```$/{exit} f{print} s&&/^```bash/{f=1}' .claude/commands/develop-orchestrator.md > "$W/early.sh"

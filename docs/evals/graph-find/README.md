@@ -32,7 +32,7 @@ total tokens per question drop by at least 20% and accuracy does not drop. Inste
   - Each question's answer key was derived from the files using grep/sed and the graph, then checked by hand, and was
     written before any run.
   - `sheet` shuffled the 84 answers and hid the arm and the tool name. Grading followed the pre-set rule per question.
-  - Two keys were corrected while grading, and both corrections are recorded in `questions-bigapp.json`:
+  - Two keys were corrected while grading, and both corrections were recorded with the questions (not published: they describe a private project):
     - q07: the first key missed TC-NORM-030..034, which the test file names but no spec defines.
     - q05: the 133 count excludes malformed IDs. Answers counting 147–152 got "partial" under the pre-set ±10% rule.
       Under a lenient key all four would be correct, which would favour neither arm (3 of those 4 were arm A).
@@ -40,7 +40,7 @@ total tokens per question drop by at least 20% and accuracy does not drop. Inste
 
 ## Results
 
-Full table: `report.md`. Raw records: `runs.jsonl`. Grades and the blind map: `grades.json`, `grading-map.json`.
+Full table: `report.md`. The raw records are not published: they describe a private project. Grades and the blind map: `grades.json`, `grading-map.json`.
 
 | arm | median tokens/question | mean | median $ | total $ | median API steps | median tool calls | median wall s | accuracy |
 |---|---|---|---|---|---|---|---|---|

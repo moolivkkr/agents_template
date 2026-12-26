@@ -16,7 +16,7 @@ fixed the cause of the q15 partials with a one-line pointer (see "Follow-up").
     into ten `docs/ops/*.md` files, and CLAUDE.md gained an index saying when to read each one. In bigapp this
     is commit `20607d0`.
   - Everything else in the two throwaway clones was identical.
-- **Questions:** 28, in `questions-bigapp.json`.
+- **Questions:** 28. The file is not published: it describes a private project.
   - q01–q21 come from the graph-find eval (`../graph-find/`).
   - o01–o07 are ops questions. Their answer keys were written from the original CLAUDE.md before any run.
 - **Runs:** 76 in all, 38 per arm (ops questions and q14/q15/q21 twice per arm, the rest once).

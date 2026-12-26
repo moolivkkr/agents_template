@@ -123,7 +123,12 @@ that contradicts it. Default to REFUTED if you cannot positively confirm."
 
 **State each claim as a requirement the product must meet** ("a user of tenant A can't read tenant B's orders, FR-012"),
 never as "our list of known limits is complete". A list like that can always be refuted with one more example, and in a
-measured build it was, twice, for 20 minutes of new commits and full re-runs. Sort each counterexample:
+measured build it was, twice, for 20 minutes of new commits and full re-runs.
+
+**Copy the claim's limits word for word from the requirement or decision it cites**: sizes, ranges, browsers, amounts,
+roles. Open the source line and quote it with its ID; don't write limits from memory or round them. In a measured build the
+requirement said 360 px and the claim said 320 px, so a fault outside the requirement cost a second fix round (about $12).
+If the source gives no limit, say so in the claim instead of inventing one. Sort each counterexample:
 - **It breaks a requirement, a security property or a settled decision's rule** → REFUTED. It blocks, as before.
 - **It breaks none of them** → the claim stands. Collect these and record them once, as known limits, after the gate
   passes. They change no code, so they re-run nothing. If you can't say which it is, treat it as REFUTED.
