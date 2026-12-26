@@ -77,6 +77,7 @@ import sys
 open(sys.argv[1] + "/docs/design/phases/1/specs/ledger.md", "w").write("# Spec: Ledger\n\nCovers FR-001.\n\n## Rules\nrule-text\n" + "long rule text here\n" * 6000 + "\n## Tests\n| ID | Case |\n|---|---|\n| TC-UNIT-10001 | row-one |\n| TC-UNIT-10002 | row-two |\n\n## After\nafter-text\n")
 PY
 ok "scoped brief: test rows of a long spec are listed by line for the code reviewers, quoted for the test check" 'T=$(lb code_reviewer_I "Component: ledger"); grep -q rule-text <<<"$T" && grep -q after-text <<<"$T" && ! grep -q row-one <<<"$T" && grep -q "TC-UNIT-10001 to TC-UNIT-10002" <<<"$T" && U=$(lb spec_test_reconciler "Component: ledger") && grep -q row-two <<<"$U"'
+ok "brief command: says to open the parts with Read, one call per file, because two parts in one shell command are cut off" 'python3 .claude/hooks/sdlc-graph.py brief --root "$L" --phase 1 --agents main_session | grep -q "one call per file.*cut off"'
 ok "whole-phase brief: every decision and table row is quoted" 'T=$(lb code_reviewer_I "Review phase 1"); grep -q "unrelated-text2" <<<"$T" && grep -q other-row <<<"$T"'
 # a developer in its own worktree: queries answer from its own code, its brief has full paths
 ( cd "$B" && git init -q . && printf 'agent_state/\n' > .gitignore && git add -A && git -c user.name=t -c user.email=t@t commit -qm x && git worktree add -q --detach agent_state/phases/1/tasks/t-1 )

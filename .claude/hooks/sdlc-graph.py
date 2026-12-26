@@ -3280,8 +3280,11 @@ def cmd_brief(g, a):
     bad = [r for r in roles if not re.fullmatch(r"[A-Za-z0-9_]+", r)]
     if bad:
         return {"_line": f"sdlc-graph: not an agent name: {bad[0]}", "_rc": 2}
-    return {"_line": "\n".join(write_brief(g, a, int(a.phase), r) if r in BRIEF_PARTS else
-                              f"no brief for {r}: {NO_BRIEF.get(r, 'not a phase agent')}" for r in roles)}
+    lines = [write_brief(g, a, int(a.phase), r) if r in BRIEF_PARTS else f"no brief for {r}: {NO_BRIEF.get(r, 'not a phase agent')}" for r in roles]
+    if any(l.startswith("BRIEF ") for l in lines):
+        lines.append("Open every file with the Read tool, one call per file, all in one message. Don't `cat` them: a shell command's output is cut off "
+                     "at 30,000 characters, and two parts are longer than that. Then don't open what they hold in full again.")
+    return {"_line": "\n".join(lines)}
 
 
 def cmd_split(g, a):
