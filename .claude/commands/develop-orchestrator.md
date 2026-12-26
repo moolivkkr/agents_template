@@ -309,6 +309,15 @@ there, stop and flag it instead of proceeding. Do not re-litigate an active deci
 sections and work list to `agent_state/graph/briefs/phase-N/<agent>.md` and tells it to read that first. The reading and
 `context` / `diff-context` instructions in the prompts below are then already done; they are for a project without the
 hook. Don't paste document text into a prompt, and don't tell an agent to read a whole document.
+**One component per agent.** In the prompt, name the spec files (`docs/design/phases/N/specs/<name>.md`) or the requirement IDs
+the agent works on. Its brief then holds those in full, with line ranges for everything else.
+**Large phases: split the reading, not the detail.** Run `python3 .claude/hooks/sdlc-graph.py split --phase "${PHASE}"`. One line: one
+instance of each agent below, as usual. Several groups: start one instance per group, together, each naming its group's files
+and writing `<report>-g<k>.md`. When they return, start one more instance without file names: it reads the group reports,
+checks what lies between components (shared contracts, names, order, requirements nobody covers) and writes the normal report,
+with every group finding in it. This applies to
+`code_reviewer_I`, `code_reviewer_II`, `security_reviewer` and `spec_impl_reconciler`; developers and test writers get one component
+or task each where the task graph has more than one.
 
 The wave prompts below omit this line only for brevity — you must add it to each. See
 `~/.claude/skills/core/shared-context-protocol.md`.

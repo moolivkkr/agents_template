@@ -421,6 +421,15 @@ list. Create `docs/design/phases/${PHASE}/` first, so the hook knows the phase. 
 and what is special about it; don't list documents to read, because an agent that is told to read them opens them again.
 Name only files that a brief doesn't hold: research notes, a previous phase's manifest, `codebase/*.md`.
 
+**One component per agent.** In the prompt, name the spec files (`docs/design/phases/N/specs/<name>.md`) or the requirement IDs
+the agent works on. Its brief then holds those in full, with line ranges for everything else.
+**Large phases: split the reading, not the detail.** Run `python3 .claude/hooks/sdlc-graph.py split --phase "${PHASE}"`. One line: one
+instance of each agent below, as usual. Several groups: start one instance per group, together, each naming its group's files
+and writing `<report>-g<k>.md`. When they return, start one more instance without file names: it reads the group reports,
+checks what lies between components (shared contracts, names, order, requirements nobody covers) and writes the normal report,
+with every group finding in it. This applies to `spec_verifier`, `brd_spec_reconciler`,
+`plan_goal_verifier` and `design_quality_reviewer`.
+
 Every step runs. Start each when its inputs exist, one message per batch:
 1. Step 2: all `spec_writer`s together, one per component. When the phase has no HTTP API, `/design`'s
    `ux_designer` starts in the same message: it binds to the requirements and accessible names, and Step 4 checks

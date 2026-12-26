@@ -2868,6 +2868,9 @@ def cmd_context(g, a):
     results = discover_results(g, phase)
     inv = tc_inventory(g, phase, results=results or None)
     rows = [c for c in inv["cases"] if (tiers is None or c["tier"] in tiers or (c["tier"] == "" and role in ROLE_TIERS))]
+    focus = getattr(a, "focus_specs", None)               # a brief for one component: only its spec's rows
+    if focus:
+        rows = [c for c in rows if any(os.path.basename(f) in (c["spec"] or "") for f in focus)]
     todo = [c for c in rows if c["verdict"] != "PASS"]
     done = [c["name"] for c in rows if c["verdict"] == "PASS"]
     todo.sort(key=lambda c: ({"HIGH": 0, "MEDIUM": 1, "LOW": 2}.get(c["priority"], 3), c["name"]))
@@ -2951,6 +2954,7 @@ NO_BRIEF = {
     **dict.fromkeys(("capability_flow_mapper", "product_api_researcher", "product_doc_researcher", "product_video_researcher",
                      "workflow_synthesizer"), "researches an outside product"),
 }
+BRIEF_MAX_CHARS = int(os.environ.get("SDLC_BRIEF_MAX_TOKENS", "70000")) * 4
 BRIEF_PART_CHARS = 25000                                 # a shell command's output is cut to a preview at 30,000 characters
 
 
@@ -2960,36 +2964,84 @@ def brief_lines(g, rel, s, e):
     return "\n".join(f"{n}| {ls[n - 1]}" for n in range(s, min(e, len(ls)) + 1))
 
 
-def brief_requirements(g, phase):
-    """[(start, end)] of docs/BRD.md for this phase + the IDs left out. The whole file when sections can't be told apart."""
-    rel = "docs/BRD.md"
-    ls = doc_lines(g, rel)
-    heads = [(n, len(m.group(1)), m.group(2)) for n, l in enumerate(ls, 1) for m in [re.match(r"^(#{1,6})\s+(.*)$", l)] if m]
+def brief_requirements(g, phase, only=None):
+    """[(start, end)] of docs/BRD.md for this phase + (ID or title, start, end) of the parts left out, which get a map entry.
+    A requirement starts at a heading or at a bold paragraph line ('**FR-006: ...**'). only: the requirement IDs of one
+    component; then long sections that name none of them and no NFR are left out too."""
+    ls = doc_lines(g, "docs/BRD.md")
+    heads, code = [], False
+    for n, l in enumerate(ls, 1):
+        code ^= l.lstrip().startswith("```")
+        m = None if code else re.match(r"^(#{1,6})\s+(.*)$", l) or re.match(r"^(\*\*)((?:FR|NFR)-[A-Z0-9-]*\d+\b.*)$", l)
+        if m:
+            heads.append((n, 7 if m.group(1) == "**" else len(m.group(1)), m.group(2)))
     mine = {e["src"][4:] for e in g.edges("rel='assigned_to' AND dst=?", f"phase:{phase}")}
     drop, left = [], []
     for k, (n, lv, title) in enumerate(heads):
+        end = next((x[0] - 1 for x in heads[k + 1:] if x[1] <= lv), len(ls))
         m = re.match(r"\W*((?:FR|NFR)-[A-Z0-9-]*\d+)\b", title)
         if not m:
+            own = "\n".join(ls[n - 1:(heads[k + 1][0] - 1 if k + 1 < len(heads) else len(ls))])
+            if only and len(own) > 4000 and "NFR-" not in own and not any(re.search(rf"\b{re.escape(i)}\b", own) for i in only):
+                drop.append((n, n + own.count("\n"))); left.append((title, n, n + own.count("\n")))
             continue
-        end = next((x[0] - 1 for x in heads[k + 1:] if x[1] <= lv), len(ls))
+        rid = m.group(1)
+        if only:
+            if rid.startswith("FR") and rid not in only:
+                drop.append((n, end)); left.append((rid, n, end))
+            continue
         ph = re.search(r"^[-*\s]*\**Phase\**\s*:?\**\s*:?\s*(\d+)", "\n".join(ls[n:end]), re.M | re.I)
-        if m.group(1) in mine or not (mine or ph) or (ph and int(ph.group(1)) == phase):
-            continue
-        if ph is None and not m.group(1).startswith("FR"):
+        if rid in mine or not (mine or ph) or (ph and int(ph.group(1)) == phase) or (ph is None and not rid.startswith("FR")):
             continue                                       # an NFR with no phase applies to every phase
-        drop.append((n, end)); left.append(m.group(1))
+        drop.append((n, end)); left.append((rid, n, end))
     keep, at = [], 1
-    for s, e in drop:
+    for s, e in sorted(drop):
         if s > at:
             keep.append((at, s - 1))
-        at = e + 1
+        at = max(at, e + 1)
     if at <= len(ls):
         keep.append((at, len(ls)))
     return keep, left
 
 
+def doc_map(g, rel):
+    """Every section of a document as 'start-end title (tokens)', so any part can be opened by line range."""
+    ls, out, code = doc_lines(g, rel), [], False
+    heads = []
+    for n, l in enumerate(ls, 1):
+        code ^= l.lstrip().startswith("```")
+        m = None if code else re.match(r"^(#{1,6})\s+(.*)$", l)
+        if m:
+            heads.append((n, len(m.group(1)), m.group(2)))
+    for k, (n, lv, title) in enumerate(heads):
+        end = heads[k + 1][0] - 1 if k + 1 < len(heads) else len(ls)
+        out.append(f"{n}-{end} {'  ' * (lv - 1)}{title[:110]} (~{sum(len(x) + 1 for x in ls[n - 1:end]) // 4})")
+    return "\n".join(out) or f"1-{len(ls)} (no headings)"
+
+
+def brief_focus(g, phase, words):
+    """What one agent works on: the phase's spec files and the requirement IDs named in its prompt or task."""
+    have = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') AND phase=? ORDER BY file", phase) if d["file"].endswith(".md")]
+    shared = re.compile(r"/(data-contracts|api-contracts|README|INDEX|index|archetype-mapping)\.md$")
+    own = [f for f in have if not shared.search(f)]
+    specs = [f for f in own if re.search(rf"(?<![\w-]){re.escape(os.path.basename(f))}(?!\w)", words)]
+    if len(specs) == len(own):                             # names every spec: it works on the whole phase
+        specs = []
+    ids = set()
+    for m in re.finditer(r"\b(FR-[A-Z0-9-]*?)(\d+)(?:\s*(?:to|through|\.\.|–|-)\s*(?:\1)?(\d+))?\b", words):
+        lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
+        if hi - lo < 200:
+            ids |= {f"{m.group(1)}{x:0{len(m.group(2))}d}" for x in range(lo, max(lo, hi) + 1)}
+    for f in specs:
+        own = {e["dst"][4:] for e in g.edges("file=? AND rel='covers'", f) if e["dst"].startswith("req:")}
+        ids |= own or {e["dst"][4:] for e in g.edges("file=? AND rel='mentions_req'", f) if e["dst"].startswith("req:")}
+    return specs, ids
+
+
 def write_brief(g, a, phase, role):
     P = f"docs/design/phases/{phase}"
+    focus, ids = brief_focus(g, phase, getattr(a, "focus", None) or "")
+    a = argparse.Namespace(**{**vars(a), "focus_specs": focus})
     parts = BRIEF_PARTS[role].split()
     have = lambda rel: os.path.exists(os.path.join(g.root, rel))
     body, inc = [], []
@@ -3017,19 +3069,25 @@ def write_brief(g, a, phase, role):
             for f in ("DISCUSSION", "assumptions", "open_questions", "risks"):
                 add(f"agent_state/phases/{phase}/{f}.md")
         elif x == "req" and have("docs/BRD.md"):
-            spans, left = brief_requirements(g, phase)
+            spans, left = brief_requirements(g, phase, ids)
             add("docs/BRD.md", spans)
         elif x == "specs":
-            for f in specs:
+            for f in focus or specs:
                 add(f)
+            if focus:
+                for f in [f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md"]:
+                    add(f)
         elif x == "contracts":
             for f in [f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md"]:
                 add(f)
         elif x == "screens":
             for f in specs:
-                if "wireframe" in f:
+                if "wireframe" in f and (not focus or f in focus):
                     add(f)
         elif x in ("spans", "diff"):
+            if x == "spans" and focus:                     # one component: its whole spec, not only the sections with test rows
+                for f in [*focus, f"{P}/specs/data-contracts.md"]:
+                    add(f)
             c = argparse.Namespace(**{**vars(a), "agent": role, "phase": str(phase), "base": None})
             res = cmd_diff_context(g, c) if x == "diff" else cmd_context(g, c)
             for key in [k for k in res if k.startswith("spec_sections_to_read")]:
@@ -3052,11 +3110,25 @@ def write_brief(g, a, phase, role):
             "Made from the project's documents just before you started. It replaces reading them. The number before each line is its "
             "line in the source file: cite that file and line, not this one. Open a source only for a part that is left out "
             "here and that your work needs."]
-    if left:
-        note.append(f"Left out of docs/BRD.md, other phases' requirements: {', '.join(left)}.")
-    whole = sorted(set(specs) - {i[0] for i in inc})
-    if whole:
-        note.append("Specs not included: " + ", ".join(whole) + ".")
+    if focus or ids:
+        note.append(f"Made for {', '.join(focus + sorted(ids)[:40])}. Those are here in full; the rest of the phase is listed by line range.")
+    # Over the limit: whole documents outside the agent's own component become a map, the largest first. Never cut text.
+    keep = {"docs/PROJECT_FACTS.md", "docs/DECISIONS.md", f"{P}/phase_context.md", f"{P}/PHASE_PLAN.md", *focus, *(["docs/BRD.md"] if ids else [])}
+    maps = []
+    while sum(map(len, body)) > BRIEF_MAX_CHARS:
+        big = max((k for k, b in enumerate(body) if (m := re.match(r"## ((?:docs|agent_state)/\S+)", b)) and m.group(1) not in keep), key=lambda k: len(body[k]), default=None)
+        if big is None or len(body[big]) < 8000:
+            break
+        maps.append(re.match(r"## (\S+)", body[big]).group(1)); del body[big]
+    whole = sorted(set(specs) - {i[0] for i in inc}) if focus or len(parts) and "specs" in parts else []
+    for f in maps + whole:
+        body.append(f"## Map of {f} (not quoted here: open the sections you need by line range)\n\n{doc_map(g, f)}")
+    if left and "docs/BRD.md" not in maps:
+        body.append("## Map of the other requirements in docs/BRD.md (open one by line range when your work touches it)\n\n"
+                    + "\n".join(f"{s}-{e} {doc_lines(g, 'docs/BRD.md')[s - 1].lstrip('# ')[:110]}" for _, s, e in left))
+    rest = sorted(set(specs) - {i[0] for i in inc} - set(whole))
+    if rest:
+        note.append("Specs with no part quoted here: " + ", ".join(rest) + ".")
     chunks, cur = [], "\n".join(note)
     for b in body:
         while len(cur) + len(b) > BRIEF_PART_CHARS:
@@ -3068,13 +3140,15 @@ def write_brief(g, a, phase, role):
         cur += "\n\n" + b
     chunks.append(cur)
     if len(chunks) > 1:
-        where = [f"part {k}: " + ", ".join(re.findall(r"(?m)^## ((?:docs/|agent_state/)\S+|Your [\w ]+)", c)) for k, c in enumerate(chunks, 1)]
+        where = [f"part {k}: " + ", ".join(re.findall(r"(?m)^## ((?:docs/|agent_state/)\S+|Your [\w ]+|Map of \S+)", c)) for k, c in enumerate(chunks, 1)]
         chunks[0] = chunks[0].replace("\n\n## ", "\nWhat starts where: " + "; ".join(w.rstrip(": ") for w in where) + ".\n\n## ", 1)
     d = os.path.join(g.root, "agent_state", "graph", "briefs", f"phase-{phase}")     # ignored by git, like the index
     os.makedirs(d, exist_ok=True)
     paths = []
+    slug = "__" + re.sub(r"\W+", "_", "_".join([os.path.basename(f)[:-3] for f in focus] or sorted(ids)[:2]))[:50] if focus or ids else ""
+    slug += f"_{hashlib.sha1(' '.join(focus + sorted(ids)).encode()).hexdigest()[:4]}" if slug else ""
     for k, c in enumerate(chunks, 1):
-        rel = f"agent_state/graph/briefs/phase-{phase}/{role}{'' if k == 1 else f'-{k}'}.md"
+        rel = f"agent_state/graph/briefs/phase-{phase}/{role}{slug}{'' if k == 1 else f'-{k}'}.md"
         with open(os.path.join(g.root, rel), "w", encoding="utf-8") as f:
             f.write(c + "\n")
         paths.append(rel)
@@ -3088,6 +3162,21 @@ def cmd_brief(g, a):
         return {"_line": f"sdlc-graph: not an agent name: {bad[0]}", "_rc": 2}
     return {"_line": "\n".join(write_brief(g, a, int(a.phase), r) if r in BRIEF_PARTS else
                               f"no brief for {r}: {NO_BRIEF.get(r, 'not a phase agent')}" for r in roles)}
+
+
+def cmd_split(g, a):
+    """Groups of spec files that one checker can read in full: one line per group. One line = one checker for the phase."""
+    phase, cap = int(a.phase), int(a.tokens)
+    own = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') AND phase=? ORDER BY file", phase) if d["file"].endswith(".md")
+           and not re.search(r"/(data-contracts|api-contracts|README|INDEX|index|archetype-mapping)\.md$", d["file"])]
+    size = lambda f: sum(len(l) + 1 for l in doc_lines(g, f)) // 4
+    if sum(map(size, own)) <= cap:
+        return {"_line": f"1 group (~{sum(map(size, own)):,} tokens): the whole phase"}
+    groups = []
+    for f in sorted(own, key=size, reverse=True):
+        room = next((x for x in groups if sum(map(size, x)) + size(f) <= cap), None)
+        groups.append([f]) if room is None else room.append(f)
+    return {"_line": "\n".join(f"group {k} (~{sum(map(size, x)):,} tokens): {' '.join(sorted(x))}" for k, x in enumerate(groups, 1))}
 
 
 def changed_since(g, base):
@@ -4992,7 +5081,9 @@ def main(argv=None):
     t.add_argument("--spec-only", action="store_true", help="write {id: priority} (incl. range-defined IDs) to --out")
     t.add_argument("--out", help="write the full inventory JSON (tc-inventory.py's shape) here; exit 1 unless PASS")
     c = sub("context"); c.add_argument("--agent", required=True); c.add_argument("--phase", required=True)
+    c = sub("split"); c.add_argument("--phase", required=True); c.add_argument("--tokens", default="40000", help="most spec text per group")
     c = sub("brief"); c.add_argument("--agents", required=True, help="comma-separated roles"); c.add_argument("--phase", required=True)
+    c.add_argument("--focus", default="", help="the agent's task text: spec files and requirement IDs named in it get full text, the rest a map")
     d = sub("diff-context"); d.add_argument("--base"); d.add_argument("--phase")
     i = sub("impact"); i.add_argument("target")
     i = sub("flow"); i.add_argument("target")
@@ -5053,7 +5144,7 @@ def main(argv=None):
     except (sqlite3.Error, OSError) as e:
         print(f"sdlc-graph: GRAPH UNAVAILABLE ({e}) — fall back to the pre-graph procedure and say so", file=sys.stderr)
         return 4
-    fn = {"stats": cmd_stats, "tc": cmd_tc, "context": cmd_context, "brief": cmd_brief, "diff-context": cmd_diff_context, "impact": cmd_impact, "flow": cmd_flow,
+    fn = {"stats": cmd_stats, "tc": cmd_tc, "context": cmd_context, "brief": cmd_brief, "split": cmd_split, "diff-context": cmd_diff_context, "impact": cmd_impact, "flow": cmd_flow,
           "consumers": cmd_consumers, "trace": cmd_trace, "orphans": cmd_orphans, "unlocked": cmd_unlocked,
           "gate": cmd_gate, "repomap": cmd_repomap, "warnings": cmd_warnings, "find": cmd_find, "status": cmd_status}[a.cmd]
     if a.cmd in ("tc", "gate") and a.diff_base is not None and not a.diff_base.strip():

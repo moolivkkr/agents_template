@@ -117,7 +117,7 @@ def scan(f, root, agent, known, due, exempt, main=False):
         rows.append(r); return r
     cur = new("main: start" if main else STEP_OF.get(agent, "7 review" if agent in due else "8 other"))
     for l in open(f, errors="replace"):
-        if "BRIEF " in l and not cur["read_brief"] and not main:
+        if "BRIEF " in l and not cur["read_brief"] and not main and "Several agents with your role" not in l:
             for m in BRIEF.finditer(l):
                 size = re.search(r"\(~([\d,]+) tokens\)", l[m.end():m.end() + 400])
                 cur["due_tok"] = int(size.group(1).replace(",", "")) if size else 0
@@ -147,6 +147,8 @@ def scan(f, root, agent, known, due, exempt, main=False):
             s = str(i.get("command", "")) + str(i.get("file_path", ""))
             if BRIEF.search(s) or re.search(r"\bbriefs/(?:phase-\d+/)?\w+(?:-\d+)?\.md", s):
                 cur["read_brief"] = True; cur["brief_tok"] += tok
+                if not cur["brief"] and BRIEF.search(s):       # one of several offered, one per component
+                    cur["brief"].append(BRIEF.search(s).group(0))
                 for m in re.finditer(r"## (docs/\S+\.md|agent_state/\S+\.md)( \(lines)?", t):
                     cur["held"][m.group(1)] = "part" if m.group(2) else "whole"
                 secs = re.split(r"(?m)^(?:\s*\d+[\t→])?## (?=docs/|agent_state/|Your )", t)[1:]

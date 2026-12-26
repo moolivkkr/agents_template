@@ -48,9 +48,25 @@ ok "brief hook: other agents get nothing" '[ -z "$(hook general-purpose; hook br
 ok "brief hook: twelve agents starting together all get one" '
   for a in unit_test_agent ui_test_agent code_reviewer_I code_reviewer_II security_reviewer spec_impl_reconciler dependency_scanner acceptance_test_agent ui_standards_auditor accessibility_auditor code_quality_verifier test_runner; do hook $a > "$W/h.$a" & done; wait
   [ "$(cat "$W"/h.* | grep -c "BRIEF ")" = 12 ] && [ ! -e "$B/agent_state/graph/briefs-errors.log" ]'
+# one component per agent: full text for its own spec, a map with line ranges for the rest
+printf '# Spec: Orders\n\nCovers FR-001.\n\n## Rules\norders text\n' > "$B/docs/design/phases/1/specs/orders.md"; printf '# Spec: Billing\n\nCovers FR-002.\n\n## Totals\nbilling text\n' > "$B/docs/design/phases/1/specs/billing.md"
+printf '\n### FR-002: Two\n- Phase: 1\nbeta requirement\n\n**FR-003: Three**\ngamma requirement\n' >> "$B/docs/BRD.md"
+spawn() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","session_id":"s","tool_name":"Agent","tool_input":{"subagent_type":sys.argv[1],"prompt":sys.argv[2]}}))' "$1" "$2" | CLAUDE_PROJECT_DIR="$B" python3 "$B/.claude/hooks/agent-brief.py"; }
+start() { printf '{"hook_event_name":"SubagentStart","session_id":"s","agent_type":"%s"}' "$1" | CLAUDE_PROJECT_DIR="$B" python3 "$B/.claude/hooks/agent-brief.py"; }
+BD="$B/agent_state/graph/briefs/phase-1"; spawn spec_verifier "Verify docs/design/phases/1/specs/orders.md"
+ok "scoped brief: own spec and requirement in full, the rest of the phase as a map" '
+  start spec_verifier | grep -q "spec_verifier__orders" && T=$(cat "$BD"/spec_verifier__orders_*.md) && grep -q "orders text" <<<"$T" && grep -q "alpha" <<<"$T" && ! grep -q "billing text\|beta requirement\|gamma requirement" <<<"$T" &&
+  grep -q "^5-7   Totals" <<<"$T" && grep -q "FR-002: Two" <<<"$T" && grep -q "FR-003: Three" <<<"$T"'
+spawn spec_verifier "Verify docs/design/phases/1/specs/billing.md"
+ok "scoped brief: agents with one role that start together are each offered both, to take their own" 'start spec_verifier > "$W/o"; grep -q "Take the ONE brief" "$W/o" && grep -q spec_verifier__orders "$W/o" && grep -q spec_verifier__billing "$W/o"'
+ok "scoped brief: a developer gets its whole spec, not only the sections with test rows" 'spawn backend_developer "Build specs/billing.md"; cat "$BD"/backend_developer__billing_*.md | grep -q "billing text"'
+spawn unit_test_agent "Test FR-001 to FR-002"
+ok "scoped brief: requirement ranges in the prompt are understood" 'T=$(cat "$BD"/unit_test_agent__FR_001_FR_002_*.md); T2=$(spawn spec_writer "Write the spec for FR-002 to FR-003"; cat "$BD"/spec_writer__FR_002_FR_003_*.md); grep -q "beta requirement" <<<"$T2" && grep -q "gamma requirement" <<<"$T2" && ! grep -q "^[0-9]*| alpha" <<<"$T2"'
+ok "split: a small phase is one group; a large one is split with every spec in exactly one group" '(cd "$B"; python3 .claude/hooks/sdlc-graph.py split --phase 1 | grep -q "1 group" && [ "$(python3 .claude/hooks/sdlc-graph.py split --phase 1 --tokens 20 | grep -c "^group")" = 2 ])'
+rm "$B/agent_state/graph/briefs/prepared.jsonl"
 { echo "# Plan"; for i in $(seq 1 1500); do echo "line $i of a long plan, long enough to need several parts in the brief"; done; } > "$B/docs/design/phases/1/PHASE_PLAN.md"
 ok "brief: no part is long enough for a shell command to cut it off, and every line is there" '
-  F=$(hook plan_goal_verifier | grep -o "agent_state/graph/briefs/phase-1/plan_goal_verifier[-0-9]*\.md" | sort -u); [ "$(echo "$F" | wc -l)" -ge 4 ] && (cd "$B" && [ "$(wc -c $F | grep -v total | sort -n | tail -1 | awk "{print \$1}")" -lt 29000 ] && [ "$(cat $F | grep -c "of a long plan")" = 1500 ] && grep -q "What starts where: part 1" $F)'
+  hook plan_goal_verifier | grep -q "then agent_state/graph/briefs/phase-1/plan_goal_verifier-2.md to "; F=$(cd "$B" && ls agent_state/graph/briefs/phase-1/plan_goal_verifier*.md); [ "$(echo "$F" | wc -l)" -ge 4 ] && (cd "$B" && [ "$(wc -c $F | grep -v total | sort -n | tail -1 | awk "{print \$1}")" -lt 29000 ] && [ "$(cat $F | grep -c "of a long plan")" = 1500 ] && grep -q "What starts where: part 1" $F)'
 mkdir -p "$B/agent_state/autonomous"; echo "{\"active\":true,\"status\":\"running\",\"phase\":1,\"next_step\":\"accept\"}" > "$B/agent_state/autonomous/run.json"
 ok "brief hook: none while /accept covers every phase" '[ -z "$(hook acceptance_test_agent)" ]'
 echo "{\"active\":true,\"status\":\"running\",\"phase\":0,\"next_step\":\"init\"}" > "$B/agent_state/autonomous/run.json"

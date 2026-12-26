@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""agent-brief.py: SubagentStart hook. Gives every phase agent the text it needs from the project index, whatever
+"""agent-brief.py: PreToolUse (Agent) and SubagentStart hook. Gives every phase agent the text it needs from the project index, whatever
 command started it, so it doesn't read whole documents to find its part.
 
 It writes agent_state/graph/briefs/phase-N/<agent>.md with `sdlc-graph.py brief` and tells the agent to read it first.
+When the prompt names spec files or requirement IDs, the brief holds those in full and a map (line ranges) of the rest of the
+phase. A starting agent isn't told its own prompt's brief by the event, so PreToolUse prepares it and records it, and SubagentStart
+lists the ones prepared for that role in the last minutes; the agent takes the one that matches its task.
 Roles that need no brief are listed in sdlc-graph.py (BRIEF_PARTS, NO_BRIEF). Phase: run.json while a run is active, else
 the newest phase without a passed gate. /accept covers every phase, so it gets none.
 Off: SDLC_BRIEF=0. Any problem: no brief, one line in agent_state/graph/briefs-errors.log, exit 0 (never blocks an agent)."""
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -27,25 +30,60 @@ def phase_of(root):
     return max(open_) if open_ else None
 
 
+def brief(root, n, role, focus=""):
+    """'BRIEF role: files (~N tokens)' or '' for a role that needs none."""
+    r = subprocess.run([sys.executable, os.path.join(HERE, "sdlc-graph.py"), "brief", "--root", root, "--phase", str(n), "--agents", role]
+                       + (["--focus", focus[:60000]] if focus else []), capture_output=True, text=True, timeout=60)
+    line = next((l for l in r.stdout.splitlines() if l.startswith("BRIEF ")), "")
+    if not line and (r.returncode or r.stderr.strip()):
+        raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
+    return line
+
+
+def prepared(root, session, role, now):
+    """Briefs made for this role in the current batch: within three minutes of the newest one."""
+    out = []
+    try:
+        for l in open(os.path.join(root, "agent_state/graph/briefs/prepared.jsonl")):
+            try:
+                x = json.loads(l)
+            except ValueError:
+                continue
+            if x["session"] == session and x["role"] == role and now - x["ts"] < 900:
+                out.append(x)
+    except OSError:
+        return []
+    last = max((x["ts"] for x in out), default=0)
+    return list({x["line"]: x for x in out if last - x["ts"] < 180}.values())
+
+
 def main():
     root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     try:
         ev = json.load(sys.stdin)
-        role = (ev.get("agent_type") or "").split(":")[-1]
+        spawn = ev.get("hook_event_name") == "PreToolUse"
+        ti = ev.get("tool_input") or {}
+        role = ((ti.get("subagent_type") if spawn else ev.get("agent_type")) or "").split(":")[-1]
         if os.environ.get("SDLC_BRIEF") == "0" or not re.fullmatch(r"\w+", role) or not os.path.exists(os.path.join(root, "docs/BRD.md")):
             return
         n = phase_of(root)
         if n is None:
             return
-        r = subprocess.run([sys.executable, os.path.join(HERE, "sdlc-graph.py"), "brief", "--root", root, "--phase", str(n), "--agents", role],
-                           capture_output=True, text=True, timeout=60)
-        line = next((l for l in r.stdout.splitlines() if l.startswith("BRIEF ")), "")
-        if not line:
-            if r.returncode or r.stderr.strip():
-                raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
+        if spawn:
+            line = brief(root, n, role, f"{ti.get('description', '')} {ti.get('prompt', '')}")
+            if line:
+                with open(os.path.join(root, "agent_state/graph/briefs/prepared.jsonl"), "a") as f:
+                    f.write(json.dumps({"ts": time.time(), "session": ev.get("session_id"), "role": role, "line": line}) + "\n")
+            return
+        lines = [x["line"] for x in prepared(root, ev.get("session_id"), role, time.time())] or [brief(root, n, role)]
+        if not lines[0]:
             return                                          # a role that needs none
+        # 'x.md x-2.md ... x-9.md' is shortened, because a hook may add at most 10,000 characters
+        short = lambda l: re.sub(r"(\S+)\.md (\S+-2\.md)(?: \S+-\d+\.md)*? (\S+-(\d+)\.md)(?= \()", r"\1.md, then \1-2.md to \1-\4.md", l)
+        line = short(lines[0]) if len(lines) == 1 else ("Several agents with your role start now, one per component. Take the ONE brief whose "
+               "file name matches the spec or requirements in your prompt:\n" + "\n".join(map(short, lines)))
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext":
-              f"{line}\nOpen every file named above in your first turn with the Read tool, one call per file, all in one message. They hold "
+              f"{line}\nOpen every file of your brief in your first turn with the Read tool, one call per file, all in one message. They hold "
               f"the current text of docs/PROJECT_FACTS.md, docs/DECISIONS.md, the requirements, spec sections and work list for your role in "
               f"phase {n}. That covers any instruction to read those documents first, so don't open or `cat` them, and don't run `context` or "
               "`diff-context` again. For a fix or a re-review, read only the parts that the findings name."}}))
