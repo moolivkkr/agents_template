@@ -53,7 +53,8 @@ counterexamples with steps, known limits, what you couldn't check.
 ```json
 {"id": "C1", "claim": "<copied from claims.json>", "verdict": "STANDS", "code_sha": "<git rev-parse HEAD, taken before you began>", "report": "agent_state/phases/1/reports/claims/C1.md"}
 ```
-If the served build isn't that commit, or product files have uncommitted changes, return `BLOCKED` instead of a verdict.
+The served build must be the same product code. A later commit that changed only reports, documents or tests is fine: `git diff --stat <served sha> HEAD`
+shows no product file. If product files differ, or have uncommitted changes, return `BLOCKED` instead of a verdict.
 
 <!-- BEGIN reference-packs -->
 ## Reference packs
