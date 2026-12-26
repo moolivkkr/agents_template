@@ -100,7 +100,7 @@ From then on, `/recon` detects drift in both directions and `/accept` re-proves 
 
 > Full protocol: `~/.claude/skills/core/context-budget-protocol.md`. Per-step token targets below are specific to this command.
 
-**Read discipline:** `brd_agent` runs first; `impl_guidelines_agent` then reads the finished `docs/BRD.md` plus its own inputs. Neither reads the other's work in progress.
+**Read discipline:** neither `brd_agent` nor `impl_guidelines_agent` reads the other's work in progress.
 
 **Interviews run through this session.** Subagents cannot ask the user questions. When `brd_agent` or `impl_guidelines_agent` returns `NEEDS_INPUT`, ask the user its questions here (AskUserQuestion for choices, plain text for open answers), then relaunch the same agent with the original task plus the answers. Repeat until it returns `COMPLETE` (at most the agent's own round limit). In `--auto` mode the agents resolve gaps with recorded defaults and never return `NEEDS_INPUT`.
 
@@ -145,11 +145,12 @@ If `--brd_only` flag: skip to Step 1 only, then stop.
 
 ---
 
-## Step 1 → Step 2 — BRD, then IMPLEMENTATION_GUIDELINES (SEQUENTIAL)
+## Step 1 and Step 2 — BRD and IMPLEMENTATION_GUIDELINES
 
-Run `brd_agent` first, then `impl_guidelines_agent`: the guidelines agent declares `docs/BRD.md` as a
-required input (NFR targets drive stack choices), so starting both at once made it stop on a missing
-input on every fresh project.
+- **`requirements/IMPLEMENTATION_GUIDELINES.md` names the stack:** the choices are the owner's already, so spawn
+  `brd_agent` and `impl_guidelines_agent` in one message. Tell the second `BRD: in progress; take requirements and
+  quality targets from requirements/`. Step 1.5 then checks the two documents against each other.
+- **Otherwise:** run `brd_agent` first, then `impl_guidelines_agent`, because the quality targets drive the stack.
 
 ### Step 1: `brd_agent`
 
@@ -208,7 +209,7 @@ The agent:
 | Service | Port | Start Command |
 ```
 
-**⚠ Step 2 starts only after Step 1 has written `docs/BRD.md`. Step 3 waits for both.**
+**Step 3 waits for both.**
 
 ---
 
@@ -252,7 +253,10 @@ The agent:
 
 ## Step 2b — Reconciliation Point A: Requirements ↔ BRD
 
-**Agent:** `requirements_brd_reconciler` (runs immediately after Step 1+2 complete)
+**Agent:** `requirements_brd_reconciler` (right after Step 1.5)
+**In the same message:** `agent_factory` (Step 3) and, under `/autonomous` on a project with no code yet, `/discuss`
+Step 1's `phase_assumptions_analyzer` for phase 1. Steps 2c and 2d still run. If the reconciliation or the audit
+changes the stack, components or a phase 1 requirement, re-run the affected one of the two.
 
 Validates both directions:
 - **Forward:** features/constraints in `./requirements/` that didn't make it into `docs/BRD.md`

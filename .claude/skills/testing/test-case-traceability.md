@@ -231,6 +231,14 @@ def test_TC_SEC_20101_other_users_order_is_not_found(client, alice, bob_order):
    phases' tests keep their own IDs, and their suites keep running as regression.
 4. **Describe the behaviour after the ID** (`TC-API-20102 missing token → 401`), so a failing name
    reads as the broken requirement.
+5. **Report each example on its own.** When one ID covers several examples (0.1 + 0.2, 1 ÷ 3), write them as a table
+   with one named case per example (`TC-UNIT-20101 0.1 + 0.2 → 0.3`), not as several assertions in one test. The first
+   failing assertion hides the others, and totals can't be compared between builds.
+6. **Prove a rule at the lowest tier that can fail for it.** All examples of a calculation or validation rule run in unit
+   tests. A browser test repeats a few that show the screen is wired to the rule, unless its spec row asks for more: each one runs in
+   every browser. Every spec row keeps its own test.
+7. **Reports lead with planned cases covered,** then examples and mutants caught, then the raw number of tests. The raw number says
+   how the tests were counted, not how much they prove.
 
 ---
 
@@ -275,7 +283,7 @@ Those four stricter checks are **warnings until the project enforces them** (D-0
 
 ### Warning-first rollout of the stricter checks (D-002)
 
-Projects that predate the graph gate (rera had 275 malformed ID rows, brand-intelligence 87, ai-security 10)
+Projects that predate the graph gate (bigapp had 275 malformed ID rows, brand-intelligence 87, ai-security 10)
 would all block at once, so the four checks tc-inventory never had start as WARNINGS, per project:
 
 | Check | Finding | Fix |

@@ -134,6 +134,16 @@ PHASE_PLANS=$(ls "$ROOT"/docs/design/phases/*/PHASE_PLAN.md 2>/dev/null)
 TRACKERS=$(ls "$ROOT"/TRACKER.md "$ROOT"/PRODUCT_STATUS.md "$ROOT"/agent_state/reconciliation/* 2>/dev/null)
 ```
 
+This step lists the documents; it doesn't open them. When the repo has the pipeline layout (`docs/BRD.md` and
+`docs/design/phases/N/`), the plane agents of Step 2 get their own text, and for your own judgment in Steps 3 and 4 load, per
+phase in scope, the brief of the role that compares specs with code and Read every file it names (run it in the product's root):
+```bash
+python3 .claude/hooks/sdlc-graph.py brief --phase N --agents spec_impl_reconciler
+```
+It holds the facts, the decisions, the requirements and every spec section except test inventories, plus which endpoints and types have
+code. Look up anything else with `sdlc-graph.py find "<words>; <other words>"` and `consumers "<name>; <name>"`, and open only the
+lines they name. Without that layout, open the discovered documents.
+
 Write `agent_state/reconciliation/00-recon-manifest.md` capturing: which artifacts were
 found, which are **absent** (absent BRD / absent requirements / absent TRD are themselves
 COMPLETION action items), the code roots, the test roots, and the detected stack.
@@ -246,7 +256,7 @@ For **DRIFT-DOC** and **UNSPEC** items only:
    acceptance rows and tests retire in Step 4b.
 5. Apply the acceptance changes (Step 4b), then commit per repo:
    `docs(reconcile): align <product> docs with as-built architecture (N DRIFT, M UNSPEC) — acceptance: +N rows, ~N updated, -N retired`
-   with the Co-Authored-By trailer. Branch first if on the default branch.
+   Attribute it as the project's rules say. Branch first if on the default branch.
 
 Without `--apply`: write `agent_state/reconciliation/30-doc-patches.md` containing the exact
 proposed edit for each DRIFT-DOC/UNSPEC item (file → old → new), ready to review, and

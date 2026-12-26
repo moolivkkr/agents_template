@@ -39,6 +39,18 @@ or the security review for any class above TRIVIAL. It reduces *ceremony*, not *
 
 ---
 
+## `/direct`, only when the owner asks for it
+
+`/direct` builds a whole small phase with one builder, one combined reviewer and a scripted test run, and leaves out
+reconciliation. Never choose it yourself. It is allowed when the phase has no sign-in, secrets, customer data, payments, database, infrastructure or public contract change, and
+the brief is clear enough to test. `direct-track.py start` records the answers, and the gate checks them against what
+the phase changed. Every other phase uses the classes below.
+
+The gate requires every floor reviewer for each of those classes, so SMALL still runs the reviewers; it saves the
+audit and shortens the specs.
+
+---
+
 ## The Classifier
 
 Score the task on four signals, then take the **highest** class any signal reaches (the task is only
@@ -48,8 +60,8 @@ as simple as its heaviest dimension).
 |---|---|---|---|---|
 | **#components in scope** | 0 (copy/config only) | 1 | 2-4 | 5+ or a new component |
 | **Shared layer touched?** (auth, middleware, DB schema, config, shared/common/utils) | No | No | Maybe (leaf usage) | Yes (definition changed) |
-| **New vs brownfield** | Edit existing line | Edit existing behavior | New feature in existing area | New subsystem / greenfield area |
-| **#FR-\* in phase scope** | 0 (no FR — cosmetic) | 1 | 2-5 | 6+ |
+| **New vs brownfield** | Edit existing line | Edit existing behavior | New feature, or a new app of 2-4 components | New subsystem inside a larger system |
+| **#FR-\* in phase scope** | 0 (no FR — cosmetic) | 1 | 2-14 | 15+ |
 
 **Rule:** any single Platform-column hit → PLATFORM. Any Standard hit (and no Platform) → STANDARD.
 Shared-layer **definition** change is always at least STANDARD, and if it changes a contract other

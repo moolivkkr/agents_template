@@ -86,7 +86,10 @@ Component: ${COMPONENT}
 
 ## Step 2 — Read Spec (Expected Behavior)
 
-Read the component's spec file (from `docs/design/phases/${PHASE}/`):
+Find the sections that define the behaviour, then read those lines of the component's spec (from `docs/design/phases/${PHASE}/`):
+```bash
+python3 .claude/hooks/sdlc-graph.py find "<the symptom in the spec's words>; <the feature>"
+```
 
 Extract:
 - **Expected behavior** for the affected route/feature
@@ -110,7 +113,12 @@ Expected behavior:
 
 ## Step 3 — Read Implementation (Actual Behavior)
 
-Read the source files for `${COMPONENT}`:
+Get the path from the code index first, then read only the spans it lists:
+```bash
+python3 .claude/hooks/sdlc-graph.py flow "POST /api/v1/…"      # or a symbol: handler → service → repository → tables
+python3 .claude/hooks/sdlc-graph.py consumers <symbol>          # who else calls the suspect function
+```
+If it prints an error or no route, read the source files for `${COMPONENT}`:
 - Route handler / controller
 - Service layer
 - Repository / data access layer

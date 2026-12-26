@@ -17,7 +17,13 @@ arguments:
 
 # /rules-board-edr — EDR Rule Quality Board (dedicated)
 
-Read `.claude/agents/rule_board/edr/edr_rule_quality_board_orchestrator.md` and execute it.
+Check the dedicated board is installed; it ships with the EDR project, not with this framework:
+
+```bash
+[ -f .claude/agents/rule_board/edr/edr_rule_quality_board_orchestrator.md ] || echo "⛔ No dedicated EDR board in this project"
+```
+If it is missing, stop and offer `/startup:rules-board` (the generic board, which includes the EDR specialists).
+Otherwise read `.claude/agents/rule_board/edr/edr_rule_quality_board_orchestrator.md` and execute it.
 
 This is the **tailored, self-contained** EDR board — the group agent
 (`.claude/agents/rule_board/edr/edr_board_group_agent.md`) inlines all 9 lenses (6 vendor + validator +

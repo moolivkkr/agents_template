@@ -14,7 +14,7 @@ for d in (".claude/agents/core", ".claude/agents/templates"):
         m = re.search(r"^name:\s*(\S+)", open(os.path.join(repo, d, f)).read(), re.M)
         if m: agents.add(m.group(1).strip("'\""))
 agents |= {"general-purpose", "Explore", "Plan"}
-files = [os.path.join(".claude/commands", f) for f in os.listdir(os.path.join(repo, ".claude/commands")) if f.endswith(".md")]
+files = [os.path.join(d, f) for d in (".claude/commands", ".claude/commands-rule-board") for f in os.listdir(os.path.join(repo, d)) if f.endswith(".md")]
 steps = os.path.join(repo, ".claude/skills/core/develop-steps")
 if os.path.isdir(steps):
     files += [os.path.join(".claude/skills/core/develop-steps", f) for f in os.listdir(steps) if f.endswith(".md")]

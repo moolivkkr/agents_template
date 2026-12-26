@@ -231,6 +231,17 @@ for it, so "write a request and wait" doesn't work (D4).
   in `unresolved.json` and, under `/autonomous`, exit auto mode at the phase limit.
 - **Per debate:** 2–4 options, at most 10 web searches per researcher, one advocacy round, one
   arbitration, plus one second opinion and one promote step when required.
+- **Rounds per topic:** two, the first debate and one reopening. In a measured build one rounding rule was debated
+  three times, for 33 of 105 minutes, because each round judged its options on different examples. So:
+  - **Options that can be run are measured on one shared case set before arbitration.** The set covers the cases that
+    raised the question and what `~/.claude/skills/core/decision-check.md` lists (combinations, limits, random cases with an exact answer). It
+    includes today's behaviour as an option and at least one method of a different kind, not only variants of one idea.
+    The researchers run every option on the whole set, and the verdict lists what the winner still gets wrong as known limits.
+  - **A reopening starts from that set** plus the new counterexamples, and measures every option again.
+  - **After the second verdict,** a new counterexample that breaks no requirement is added to the known limits
+    (`remember.sh decide`), without a debate. One that breaks a requirement is a defect: the owning role fixes it. If no
+    option meets the requirement, that is `NEEDS_INPUT` for the user. A security topic always goes to the user.
+  - A requirement or fact that itself changed makes a new question, and the count starts again.
 - **Concurrent debates:** at most four moderators at a time. Each holds itself plus up to four
   children, against the default limit of 20 subagents.
 - **No nested debates:** an arbitrator that can't decide writes a `LOW`/`INCOMPLETE` verdict. It

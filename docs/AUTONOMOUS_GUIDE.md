@@ -26,6 +26,11 @@ Command file: `.claude/commands/autonomous.md`.
 
 ## 2. The flow
 
+Every phase runs every step: planning, specs, reconciliation in both directions, build, each test tier, each
+reviewer, acceptance and the gate. Steps start as soon as their inputs exist, so many overlap (`/plan` and
+`/develop-orchestrator`, section "Schedule"). `/direct` is a shorter path that you can ask for by name; this command
+never chooses it.
+
 ```
 Step 0   Pre-flight + hooks + run.json
 Step 1   /init --auto            BRD + IMPLEMENTATION_GUIDELINES + agents (gaps auto-researched)
@@ -257,7 +262,7 @@ framework repo, which has the command at `.claude/commands/autonomous.md`, the s
 | `run.json` after the exit | Supervisor |
 |------|------|
 | `complete` | exit 0 |
-| `awaiting_human` (checkpoint, security finding) | exit 10. Answer in an interactive session (`/startup:autonomous --resume`), then re-run the supervisor, or let that session carry on |
+| `awaiting_human` (checkpoint, security finding) | exit 10. For a checkpoint, re-run with `--answer "go"` (or say what to change). Security findings need an answer per finding: use an interactive session (`/startup:autonomous --resume`), then re-run the supervisor, or let that session carry on |
 | a NEW permanent API error (`billing_error`, auth, account): `paused` by the StopFailure hook | exit 12, not retried |
 | `paused` for any other reason | exit 11 |
 | a NEW `rate_limit` error | waits for the retry hint, then resumes |

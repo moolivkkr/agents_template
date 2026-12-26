@@ -263,6 +263,77 @@ assert 'requests.cpu: "8"' in docs["demo-prod"] and 'requests.cpu: "4"' in docs[
 assert re.search(r"ARGS .* -n demo-prod delete rolebinding sdlc-agent-admin", log)
 PY2
 
+# ── tailnet mode (cluster-up.sh TRANSPORT=tailnet) ──────────────────────────────────────────────
+TJ="$K8S/scripts/tailnet-join.sh"; TL="$K8S/lima/sdlc-node-tailnet.yaml"; CU="$K8S/scripts/cluster-up.sh"
+grep -q -- '--snat-subnet-routes=false' "$TJ" && grep -q -- '--vpn-auth-file=' "$TJ" && ! grep -q -- '--vpn-auth=' "$TJ" \
+  && ok "tailnet-join: real source IPs on pod routes (NetworkPolicy works); auth key via vpn-auth-file, not argv" || bad "tailnet-join: SNAT or vpn-auth handling changed"
+tu="$(grep -n 'tailscale up' "$TJ" | head -1 | cut -d: -f1)"; ki="$(grep -n 'get.k3s.io' "$TJ" | head -1 | cut -d: -f1)"
+[ -n "$tu" ] && [ -n "$ki" ] && [ "$tu" -lt "$ki" ] && ok "tailnet-join joins the tailnet before k3s (so k3s skips its own 'tailscale up --reset')" || bad "tailnet-join: k3s installed before the tailnet join"
+grep -v '^ *#' "$TL" | grep -qiE '^param:|token|authkey' && bad "sdlc-node-tailnet.yaml carries params/secrets (they would persist in lima.yaml)" || ok "sdlc-node-tailnet.yaml holds no secrets; they arrive on stdin"
+grep -q 'TS_AUTHKEY=%q' "$CU" && grep -q 'limactl shell $inst sudo bash -s' "$CU" && ! grep -qE 'limactl (create|start|shell)[^|]*TS_AUTHKEY' "$CU" \
+  && ok "cluster-up tailnet: secrets reach the VM on stdin only" || bad "cluster-up tailnet: secrets on a command line"
+W2="$(mktemp -d)"; mkdir -p "$W2/bin"
+cat > "$W2/bin/kubectl" <<'SH'
+#!/bin/bash
+case "$*" in
+  *"get configmap lab-network"*) [ -n "${FAKE_MAC_IPS:-}" ] && printf '%s' "$FAKE_MAC_IPS" || exit 1 ;;
+  *apply*) cat >> "$FAKE_APPLY" ;;
+esac
+SH
+chmod +x "$W2/bin/kubectl"
+FAKE_APPLY="$W2/tail.yaml" FAKE_MAC_IPS="100.95.253.107 100.97.39.90" KUBECTL="$W2/bin/kubectl" \
+  bash "$K8S/scripts/app-namespaces.sh" demo dev >/dev/null 2>&1
+FAKE_APPLY="$W2/tb.yaml" KUBECTL="$W2/bin/kubectl" bash "$K8S/scripts/app-namespaces.sh" demo dev >/dev/null 2>&1
+python3 - "$W2/tail.yaml" "$W2/tb.yaml" <<'PY2' && ok "env-isolation: tailnet mode admits exactly the lab Macs (/32 each); thunderbolt mode unchanged" || bad "env-isolation ipBlock rendering"
+import sys
+try:
+    import yaml
+except ImportError:
+    sys.exit(0)
+def peers(f):
+    np = [d for d in yaml.safe_load_all(open(f)) if d and d["kind"] == "NetworkPolicy"][0]
+    return np["spec"]["ingress"][0]["from"]
+t, b = peers(sys.argv[1]), peers(sys.argv[2])
+assert [p["ipBlock"]["cidr"] for p in t if "ipBlock" in p] == ["100.95.253.107/32", "100.97.39.90/32"], t
+assert not any("ipBlock" in p for p in b) and len(b) == 2, b
+assert t[:2] == b
+PY2
+FAKE_APPLY="$W2/bad.yaml" FAKE_MAC_IPS="0.0.0.0/0" KUBECTL="$W2/bin/kubectl" bash "$K8S/scripts/app-namespaces.sh" demo dev >/dev/null 2>&1 \
+  && bad "app-namespaces accepted a CIDR as a lab Mac IP" || ok "app-namespaces refuses a malformed lab-network entry (no 0.0.0.0/0)"
+rm -rf "$W2"
+
+# cluster-up tailnet: [user@]mac[:instance] entries, VM size overrides
+eval "$(sed -n '/^mac_of() {/p;/^target_of() {/p;/^inst_of() {/p' "$CU")"
+[ "$(mac_of bookbridgeadmin@macstudio51)" = macstudio51 ] && [ "$(target_of bookbridgeadmin@macstudio51)" = bookbridgeadmin@macstudio51 ] \
+  && [ "$(mac_of studio256:sdlc-agent-tn)" = studio256 ] && [ "$(inst_of studio256:sdlc-agent-tn sdlc-agent)" = sdlc-agent-tn ] \
+  && [ "$(inst_of macm4 sdlc-agent)" = sdlc-agent ] && [ "$(target_of u@studio256:x)" = u@studio256 ] \
+  && ok "cluster-up: [user@]mac[:instance] parses (ssh target, tailnet name, Lima instance)" || bad "cluster-up entry parsing"
+grep -q 'SERVER_MEMORY' "$CU" && grep -q '\^\[0-9\]+GiB\$' "$CU" && grep -q 'select(.static != true)' "$CU" \
+  && ok "cluster-up: validated VM size overrides; a Mac whose 5001/18080 are taken gets a VM without those forwards" || bad "cluster-up sizing/forward handling"
+
+# seamless access: Service CIDR route, node IPs in env-isolation, https forward, mesh check
+grep -q 'advertise-routes="\$ROUTES"' "$TJ" && grep -q 'if c in r else r+\[c\]' "$TJ" \
+  && ok "tailnet-join: server ADDS the Service CIDR to its advertised routes (a re-run keeps k3s's pod /24)" || bad "tailnet-join Service CIDR route"
+grep -q 'hostPort: 18443' "$TL" && ok "sdlc-node-tailnet: https ingress on 127.0.0.1:18443" || bad "no 18443 forward"
+W3="$(mktemp -d)"; mkdir -p "$W3/bin"
+cat > "$W3/bin/kubectl" <<'SH'
+#!/bin/bash
+case "$*" in
+  *"get configmap lab-network"*) printf '%s' "100.95.253.107 100.80.0.1" ;;
+  *apply*) cat >> "$FAKE_APPLY" ;;
+esac
+SH
+chmod +x "$W3/bin/kubectl"
+FAKE_APPLY="$W3/a.yaml" KUBECTL="$W3/bin/kubectl" bash "$K8S/scripts/app-namespaces.sh" demo dev >/dev/null 2>&1
+grep -q 'cidr: 100.80.0.1/32' "$W3/a.yaml" && grep -q "jsonpath='{.data.mac-ips} {.data.node-ips}'" "$K8S/scripts/app-namespaces.sh" \
+  && ok "env-isolation admits node tailnet IPs too (Mac -> ClusterIP arrives masqueraded to a node)" || bad "node-ips not in env-isolation"
+rm -rf "$W3"
+grep -q 'node-ips=' "$CU" && ok "cluster-up records node-ips in lab-network" || bad "cluster-up lacks node-ips"
+
+grep -q 'nodeport-addresses=127.0.0.0/8' "$TJ" && grep -q '"http://127.0.0.1:30501"' "$TJ" \
+  && [ "$(grep -c 'NODEPORT_ARGS" sh -' "$TJ")" = 2 ] \
+  && ok "tailnet: NodePorts (the unauthenticated registry) loopback-only on server and agents; mirror via 127.0.0.1" || bad "registry/NodePort exposure on the tailnet"
+
 echo "────────────────────────────────────────────"
 echo "k8s-templates.test.sh: $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ]

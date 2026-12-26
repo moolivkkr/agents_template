@@ -176,6 +176,8 @@ HAS_REVIEW=$([ -f "docs/design/phases/${PHASE}/DESIGN_REVIEW.md" ] && echo true 
 - `DESIGN_REVIEW.md` exists with BLOCK → re-run Step 3 (wireframes may have been revised)
 
 ### Required reads — ALL design agents load these before producing output
+
+Each agent gets most of this list as one brief when it starts (`agent-brief.py` hook).
 - `docs/PROJECT_FACTS.md` — ground truth (item 0, above)
 - `docs/DECISIONS.md` — settled decisions (item 0b, above)
 - `docs/design/phases/${PHASE}/specs/data-contracts.md` — **typed response shapes for every endpoint. Source of truth for API bindings.**
@@ -283,7 +285,7 @@ screen without a wireframe, and never record a screen as approved that wasn't.
 
 ## Step 3 — Design Quality Gate (BLOCKING)
 
-**Agent:** `design_quality_reviewer`
+**Agent:** `design_quality_reviewer`, in the same message as `/plan`'s Step 4 checks when both run (`/plan` §Schedule)
 
 Validates every wireframe against the **11 dimensions** (API coverage, component mapping, 4-state coverage, interactions, accessibility, responsive, touch targets, consistency, data-contract binding, data-contract cross-reference, design-system adherence — dimension 11 applies when the project has a design system).
 

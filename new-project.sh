@@ -45,6 +45,8 @@ mkdir -p "$PROJECT_DIR/.claude/agents/generated"
 if [ "$WITH_RULE_BOARD" = 1 ] && [ -d "$REPO_DIR/.claude/agents/rule_board" ]; then
   mkdir -p "$PROJECT_DIR/.claude/agents/rule_board"
   cp -R "$REPO_DIR/.claude/agents/rule_board/." "$PROJECT_DIR/.claude/agents/rule_board/"
+  mkdir -p "$PROJECT_DIR/.claude/commands"
+  cp "$REPO_DIR/.claude/commands-rule-board/"*.md "$PROJECT_DIR/.claude/commands/"
   RB_COUNT=$(find "$PROJECT_DIR/.claude/agents/rule_board" -name "*.md" | wc -l | tr -d ' ')
   echo "  Scaffolded $RB_COUNT rule board agents → .claude/agents/rule_board/"
 fi

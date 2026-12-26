@@ -131,16 +131,16 @@ AWS cases and 15 default-mode passthrough cases).
 ## AWS for your projects
 
 By default `aws` is denied unless it targets LocalStack. For a project whose own infrastructure lives
-in AWS (rera's `infra/aws-inference/*.sh` launch, tag and terminate EC2 inference boxes and copy
+in AWS (bigapp's `infra/aws-inference/*.sh` launch, tag and terminate EC2 inference boxes and copy
 models through S3, across regions), you can list the project in the guard policy. Agents then use the
 real AWS CLI there, in every region, with no prompt for ordinary work.
 
 **A command counts as inside the project** when every directory it can run in is under the project
 path, after symlinks are resolved. That is the session's working directory, followed through any
 `cd`/`pushd` in the command:
-- `cd ~/development/rera && aws …` counts;
-- `cd ~/development/rera; aws …` doesn't, because the `cd` may have failed;
-- `(cd rera && x); aws …` doesn't either, because the `cd` ran in a subshell;
+- `cd ~/development/bigapp && aws …` counts;
+- `cd ~/development/bigapp; aws …` doesn't, because the `cd` may have failed;
+- `(cd bigapp && x); aws …` doesn't either, because the `cd` ran in a subshell;
 - a `cd` to an unresolved `$VAR` makes the directory unknown, and that never counts.
 
 | Inside a listed project | Decision |
@@ -176,7 +176,7 @@ apply.
 ```json
 "aws": {
   "projects": [
-    {"path": "~/development/rera", "profiles": [], "accounts": [], "regions": "*"}
+    {"path": "~/development/bigapp", "profiles": [], "accounts": [], "regions": "*"}
   ],
   "ask_services": ["iam", "organizations", "account", "sso-admin", "identitystore", "eks"],
   "ask_actions": [],
@@ -203,7 +203,7 @@ apply.
 - `ask_services`, `ask_actions`, `allow_credential_actions` and `ask_prod_names` can also be set on a
   single project entry, which overrides the top-level value for that project.
 
-### Turning it on (rera)
+### Turning it on (bigapp)
 
 The policy is human-owned, so you run these, not an agent. `--update` changes only the `aws` section
 and keeps the kube pin, Lima instances and lab hosts as they are. A later full `make-policy` run (for
@@ -214,7 +214,7 @@ cd ~/development/startup-agents
 ./install.sh --guard                                   # the new guard, shim and make-policy
 
 python3 ~/.claude/hooks/sdlc-guard-make-policy.py --update --out ~/.config/sdlc-guard/policy.json \
-    --aws-project ~/development/rera                   # prints the resulting aws section
+    --aws-project ~/development/bigapp                   # prints the resulting aws section
 #   optional: --aws-profile <name> (repeatable) to pin profiles
 #             --aws-ask-services none to drop the ask list
 #             --aws-allow-credential-actions sts:assume-role
@@ -226,8 +226,8 @@ sudo install -m 755 -o root -g wheel .claude/guard/sdlc-guard.sh       "/Library
 sudo install -m 644 -o root -g wheel ~/.config/sdlc-guard/policy.json "/Library/Application Support/ClaudeCode/sdlc-guard/policy.json"
 ```
 
-Then start a new Claude Code session in `~/development/rera`. To remove a project, run
-`--update --out … --aws-remove-project ~/development/rera`.
+Then start a new Claude Code session in `~/development/bigapp`. To remove a project, run
+`--update --out … --aws-remove-project ~/development/bigapp`.
 
 ### AWS from any directory (`aws.anywhere`)
 
@@ -241,12 +241,12 @@ python3 .claude/guard/apply-user-settings.py --github <your-github-owner>   # au
 Create, describe, update, tag, deploy and scale calls run in any service and region. Destructive calls
 and IAM-style writes prompt (see the confirm list above); credential-printing calls stay denied.
 
-A project whose scripts terminate their own resources unattended (rera's inference boxes) opts out of
+A project whose scripts terminate their own resources unattended (bigapp's inference boxes) opts out of
 the destructive prompt for that project only:
 
 ```bash
 python3 ~/.claude/hooks/sdlc-guard-make-policy.py --update --out ~/.config/sdlc-guard/policy.json \
-    --aws-project ~/development/rera --aws-confirm-destructive off
+    --aws-project ~/development/bigapp --aws-confirm-destructive off
 ```
 
 ### Limits

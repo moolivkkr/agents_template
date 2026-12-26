@@ -108,6 +108,15 @@ If missing: **STOP** — `Phase $((PHASE-1)) has not completed. Run /develop --p
 mkdir -p docs/design/phases/${PHASE}/specs
 ```
 
+### Your own reading
+Run this alone, then Read the file it names (Read tool, not `cat`), before you open any project document:
+```bash
+python3 .claude/hooks/sdlc-graph.py brief --phase "${PHASE}" --agents main_session
+```
+It holds the facts and decisions in full and the line range of every section of the other documents. You coordinate; the agents get
+the text in their own briefs. Open a section by line range when a decision of yours needs it, and look things up with
+`sdlc-graph.py find "<words>; <other words>"`. A whole document printed with `cat` comes back cut off. Run it again once the specs are written.
+
 ### Resume detection
 
 Check what already exists from a previous interrupted run:
@@ -132,7 +141,8 @@ HAS_PLAN_CHECK=$([ -f "agent_state/phases/${PHASE}/plan_check.md" ] && echo true
 
 ### Agent Context Protocol — ALL agents read these before producing output
 
-**REQUIRED READS (all agents):**
+**REQUIRED READS (all agents).** A phase agent gets the documents below as text in its brief when it starts, so don't repeat "read the BRD" in
+its prompt; name the phase and the component instead. You have your own brief (above).
 - `docs/BRD.md` — objectives (OBJ-*), functional requirements (FR-*), NFRs, gate checklists
 - `docs/IMPLEMENTATION_GUIDELINES.md` — tech stack, component inventory, design constraints
 - `agent_state/phases/$((PHASE-1))/manifest.json` — what previous phase built (when PHASE > 1)
@@ -209,10 +219,13 @@ Writes two files:
 - [ ] NFR targets met (performance, security)
 - [ ] Gate checklist items satisfied
 
-## Implementation Waves
-Wave 1 (parallel): [tasks]
-Wave 2 (parallel): [tasks]
-Wave 3 (sequential): [tasks]
+## First working slice
+[one in-scope workflow, the thinnest path that runs for real, and the check that proves it; "none" + reason if no runnable workflow]
+
+## Task graph
+| Task | Agent | Files | Depends on |
+|---|---|---|---|
+[one row per implementation task; format and rules in project_planner.md]
 
 ## E2E Workflows Unlocked
 [user workflows first completable after this phase — triggers e2e tests]
@@ -235,6 +248,7 @@ Wave 3 (sequential): [tasks]
 4. Security requirements section includes ALL NFR-SEC-* from BRD (not just this phase's)
 5. "What Already Exists" section matches previous manifest (if PHASE > 1)
 6. Escalation pointers section present
+7. `python3 .claude/hooks/plan-tasks.py --phase ${PHASE}` exits 0 and `PHASE_PLAN.md` has a First working slice (skip both for `Mode: as-built`)
 
 **On failure:** Re-run `project_planner` with specific gap identified. Max 1 retry → surface to user (auto mode: proceed with the best plan, log the gap as `category: planning`).
 
@@ -334,7 +348,7 @@ type CreateUserResponse = {
 
 **Agent:** `ux_designer`
 **Run when:** `docs/IMPLEMENTATION_GUIDELINES.md` shows `frontend.enabled = true` AND phase scope includes UI screens
-**Depends on:** Step 2b (data-contracts.md must exist before UI specs)
+**Depends on:** Step 2b (data-contracts.md must exist before UI specs), except in a phase with no HTTP API (§Schedule)
 
 Reads: ALL Step 0 context + `data-contracts.md` + page archetypes from `~/.claude/skills/ui/archetypes/`
 
@@ -410,6 +424,37 @@ in the gated TC inventory. Before this step existed, threat-model tests reached 
 
 ---
 
+## Schedule for Steps 2 to 4
+
+Each agent gets its reading as a brief when it starts (`agent-brief.py` hook), which replaces the "Agent Context Protocol"
+list. Create `docs/design/phases/${PHASE}/` first, so the hook knows the phase. In the prompt, give the task, the scope
+and what is special about it; don't list documents to read, because an agent that is told to read them opens them again.
+Name only files that a brief doesn't hold: research notes, a previous phase's manifest, `codebase/*.md`.
+
+**One component per agent.** In the prompt, name the spec files (`docs/design/phases/N/specs/<name>.md`) or the requirement IDs
+the agent works on. Its brief then holds those in full, with line ranges for everything else.
+**Very large phases: split the reading, not the detail.** One reader of everything is faster and finds as much while the specs fit. Run `python3 .claude/hooks/sdlc-graph.py split --phase "${PHASE}"`. One line: one
+instance of each agent below, as usual. Several groups: start one instance per group, together, each naming its group's files
+and writing `<report>-g<k>.md`. When they return, start one more instance without file names: it reads the group reports,
+checks what lies between components (shared contracts, names, order, requirements nobody covers) and writes the normal report,
+with every group finding in it. This applies to `spec_verifier`, `brd_spec_reconciler`,
+`plan_goal_verifier` and `design_quality_reviewer`.
+
+Every step runs. Start each when its inputs exist, one message per batch:
+1. Step 2: all `spec_writer`s together, one per component. When the phase has no HTTP API, `/design`'s
+   `ux_designer` starts in the same message: it binds to the requirements and accessible names, and Step 4 checks
+   it against the contracts. Otherwise it starts once Step 2b has written `data-contracts.md`.
+2. Step 3b when it applies, with the security merge.
+3. `adr_agent` (4c), as soon as the specs it reads are finished (with Step 3b when that applies). The checks start when it returns,
+   so that their briefs hold the decisions; it takes under a minute.
+   **Then all checks together, on the same finished documents:** `spec_verifier` (4), `brd_spec_reconciler` (4a),
+   `plan_goal_verifier` (4b) and `design_quality_reviewer` (the `/design` gate). Each judges the documents, not another
+   check's report, which is still being written.
+4. One fix round: each document's writer gets all findings on it at once. Then re-run only the checks that
+   blocked, together.
+
+---
+
 ## Step 4 — Spec Verification
 
 **Agent:** `spec_verifier`
@@ -444,8 +489,7 @@ Writes `docs/design/phases/${PHASE}/VERIFICATION_REPORT.md`.
 ## Step 4a — Reconciliation Point B: BRD ↔ Specs
 
 **Agent:** `brd_spec_reconciler`
-**Runs after:** Step 4 (spec_verifier complete)
-**Parallelization:** Can start on backend specs as soon as Step 2 finishes. Adds UI spec checks when Step 3 completes.
+**Runs with:** Step 4, on the finished backend and UI specs
 
 Validates both directions:
 - **Forward:** BRD FR-* requirements assigned to this phase with no spec coverage
@@ -467,8 +511,8 @@ If INVENTED behaviors: surface to user — may be valid technical decisions or m
 ## Step 4b — Goal-Backward Plan Check
 
 **Agent:** `plan_goal_verifier`
-**Runs after:** Step 4a (brd_spec_reconciler complete)
-**Runs before:** Step 4c (ADRs) and Step 4d (future phase sketches)
+**Runs with:** Steps 4 and 4a. It judges the plan itself and doesn't need their reports.
+**Runs before:** Step 4d (future phase sketches)
 
 Performs goal-backward verification: starting from the phase goal, traces backward through specs → components → contracts to verify the plan will achieve its stated objective.
 
@@ -504,7 +548,7 @@ plan_goal_verifier → agent_state/phases/${PHASE}/plan_check.md
 
 ---
 
-## Step 4c — Architecture Decisions (parallel with Step 4)
+## Step 4c — Architecture Decisions (just before Step 4)
 
 **Agent:** `adr_agent`
 **When:** Any spec introduces a significant architectural decision
@@ -520,7 +564,7 @@ Reads all specs from Steps 2-3. For each significant architectural decision:
 - **Only if `docs_on adr_files`:** also writes the long-form ADR `docs/adr/ADR-NNN-<decision-slug>.md`
   (context, options considered, consequences). Otherwise spawn it with `MODE: ledger-only` in the prompt.
 
-Does NOT block `/develop`. Runs in parallel with spec verification.
+Does NOT block `/develop`. Runs before Steps 4, 4a and 4b, whose briefs then hold the decisions.
 
 ---
 

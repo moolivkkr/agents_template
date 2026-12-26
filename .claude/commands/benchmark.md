@@ -46,7 +46,7 @@ if [ $? -ne 0 ]; then
 fi
 ```
 
-Read `docs/BRD.md` for NFR-* performance targets:
+Read only the NFR-PERF targets (`grep -n "NFR-PERF" docs/BRD.md`, then those lines):
 - Response time targets (e.g. NFR-001: p95 < 200ms)
 - Throughput targets (e.g. NFR-002: 100 req/s sustained)
 - Memory limits

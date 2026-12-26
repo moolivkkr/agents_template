@@ -41,7 +41,7 @@ against `main` before it was called one. Vendor numbers are labelled as such. Th
    their execution semantics map one-to-one onto ledger steps 2–3: result guardrails with a retry
    budget, memoized task state, three clocks per task, typed error handlers, typed human requests.
 
-## Ranked plan, timed to rera's next phase
+## Ranked plan, timed to bigapp's next phase
 
 ### Now (small, high value, no behaviour change for running work)
 
@@ -74,8 +74,8 @@ against `main` before it was called one. Vendor numbers are labelled as such. Th
 | 10 | **Saved Workflow for Waves 3→3v→4→5**: the loop in code, schema-checked results, bounded fix loop, resumable. Covers the per-wave split, fix ladder and mid-wave checks. First test resume after a mid-fan-out failure and whether it runs under `claude -p` | A | M–L |
 | 11 | **Delta specs against the frozen release baseline** (ADDED/MODIFIED/REMOVED; refuse merges that drop a TC row without a REMOVED entry), an **`/intake` router** (extend spec / new spec / bugfix with "SHALL CONTINUE TO" regression clauses / roadmap-sized), and a **phase retrospective with a verdict** that checks the previous retro's action items | C | M |
 | 12 | **OS sandbox for unattended runs**: strict mode, egress allowlist (registries, github.com, lab hosts, `*.localhost`), credential deny for `~/.ssh`, `~/.aws`, other kubeconfigs. sdlc-guard stays as the command-semantics layer. Needs a spike with Lima/Docker on the lab Macs first | E | M |
-| 13 | **Security for products with LLM features** — rera has them (buyer agent, batch LLM extraction): `threat_model_agent` adds an OWASP Agentic/LLM section with TC-SEC rows when the BRD has LLM features; web-reading research agents run without Bash/kube tools (Rule of Two); mutation-guided tests for authz/tenant/RLS code (survivors become work items) | E | M |
-| 14 | **Eval reliability**: `/eval --trials=3` (pass^3, measured noise instead of a fixed ±0.05); a ~30-item human-labelled judge set from real rera reviews to score code_reviewer_II, security_reviewer and debate_arbitrator | F | M |
+| 13 | **Security for products with LLM features** — bigapp has them (buyer agent, batch LLM extraction): `threat_model_agent` adds an OWASP Agentic/LLM section with TC-SEC rows when the BRD has LLM features; web-reading research agents run without Bash/kube tools (Rule of Two); mutation-guided tests for authz/tenant/RLS code (survivors become work items) | E | M |
+| 14 | **Eval reliability**: `/eval --trials=3` (pass^3, measured noise instead of a fixed ±0.05); a ~30-item human-labelled judge set from real bigapp reviews to score code_reviewer_II, security_reviewer and debate_arbitrator | F | M |
 | 15 | **Learning that retires**: reviewer rules promoted on confirmation and disabled after repeated refutation (Bugbot pattern, signals from the fix loop and the owner); lessons as append-only bullets with helpful/harmful counters and `applies_when`/`retire_when` instead of LLM rewrites (ACE showed a rewrite collapsing 18k tokens to 122 and losing accuracy) | A, D, E | M |
 | 16 | **Delivery extras**: phase handoff as a PR with evidence + an out-of-pipeline `/code-review`; per-PR preview namespaces on the lab (TTL, max 2); pipeline DORA (5 metrics incl. rework rate) from deploy evidence; LSP plugin for diagnostics after each edit (not for navigation); TC-PROP property rows from EARS | A, C, D, F | S–M each |
 

@@ -59,7 +59,7 @@ import units as U  # noqa: E402
 
 FAMILIES = ("sql", "sh", "yaml", "json", "dockerfile", "hcl", "ngql")
 CLAUDE = Path(os.environ.get("CONFIG_PACKS_CLAUDE_DIR") or REPO / ".claude")
-EXTRA_SH_TREES = ("commands", "agents")   # their ```bash blocks: one uniform check, skips listed in units.CMD_SKIPS
+EXTRA_SH_TREES = ("commands", "commands-rule-board", "agents")   # their ```bash blocks: one uniform check, skips listed in units.CMD_SKIPS
 # Fail-open bug classes found on 2026-09-30, linted in every bash block and every .claude/hooks/*.sh
 PORTABILITY = [
     (re.compile(r"\bgrep\s+(-[A-Za-z]*P[A-Za-z]*|--perl-regexp)\b"),

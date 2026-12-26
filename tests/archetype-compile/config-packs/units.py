@@ -94,6 +94,7 @@ EXPECTED = {
     "infrastructure/docker.md": {"dockerfile": 2, "yaml": 1},
     "infrastructure/github-actions.md": {"yaml": 4},
     "infrastructure/kubernetes.md": {"yaml": 3},
+    "infrastructure/lima-k8s-lab.md": {"sh": 1},
     "infrastructure/localstack-aws-local.md": {"sh": 10, "yaml": 4},
     "infrastructure/saas-tenancy-models.md": {"sql": 2, "yaml": 1},
     "infrastructure/secrets-management.md": {"hcl": 1, "sh": 1, "yaml": 1},
@@ -649,6 +650,7 @@ BLOCKS = {
         wrap="apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: api }\nspec:\n  selector: { matchLabels: { app: api } }\n"
              "  template:\n    metadata: { labels: { app: api } }\n    spec:\n      containers:\n        - name: api\n"
              "          image: registry.example/api:1.0.0\n{}\n"),
+    "infrastructure/lima-k8s-lab.md#sh1": dict(anchor='TRANSPORT=tailnet SERVER_MAC=macstudio51 AGENT_MACS="macm4 studio52 studio256" \\', check="sh"),
     "infrastructure/secrets-management.md#sh1": dict(anchor='gitleaks detect --source . --redact           # scan working tree + history', check="sh"),
     # ── infrastructure/terraform.md
     "infrastructure/terraform.md#hcl1": dict(anchor='# backend.tf', check="hcl"),
@@ -804,7 +806,7 @@ SNIPPETS = [
          env={"ID": "FR-9"}, post='echo "PHASES=" $PHASES', same_shell=True, expect=[r"^PHASES= 2 5$"]),
     dict(name="autonomous-continue hook: mtime()", file="hooks/autonomous-continue.sh", contains="mtime() {",
          setup="touch -t 202601010000 f.txt", post='echo "M=$(mtime f.txt)"', same_shell=True, expect=[r"^M=[0-9]{9,}$"], reject=[r"File:"]),
-    dict(name="rules-board-siem: Stage 0 inventory count", file="commands/rules-board-siem.md", contains='echo "Stage 0 inventory: OK',
+    dict(name="rules-board-siem: Stage 0 inventory count", file="commands-rule-board/rules-board-siem.md", contains='echo "Stage 0 inventory: OK',
          setup="echo '[1, 2, 3]' > inv.json", env={"INVENTORY": "inv.json"}, expect=[r"Stage 0 inventory: OK \(3 rules\)"]),
 ]
 

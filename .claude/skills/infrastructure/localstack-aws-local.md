@@ -495,7 +495,7 @@ jobs:
       AWS_DEFAULT_REGION: us-east-1
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Wait for LocalStack
         timeout-minutes: 3          # fail the job instead of looping until the 6h job limit
         run: |

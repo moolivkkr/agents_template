@@ -7,13 +7,16 @@ set -e
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# ./install.sh --rule-board <project-dir> : install only the rule board specialists into one project.
+# ./install.sh --rule-board <project-dir> : install only the rule board (its commands and specialists) into one project.
 if [ "${1:-}" = "--rule-board" ]; then
   PROJECT="${2:?Usage: $0 --rule-board <project-dir>}"
   [ -d "$PROJECT" ] || { echo "No such project directory: $PROJECT" >&2; exit 1; }
   mkdir -p "$PROJECT/.claude/agents/rule_board"
   rsync -a --include='*/' --include='*.md' --exclude='*' "$REPO_DIR/.claude/agents/rule_board/" "$PROJECT/.claude/agents/rule_board/"
+  mkdir -p "$PROJECT/.claude/commands"
+  cp "$REPO_DIR/.claude/commands-rule-board/"*.md "$PROJECT/.claude/commands/"
   echo "✅ $(find "$PROJECT/.claude/agents/rule_board" -name '*.md' | wc -l | tr -d ' ') rule board agents installed → $PROJECT/.claude/agents/rule_board/"
+  echo "✅ $(ls "$REPO_DIR/.claude/commands-rule-board/"*.md | wc -l | tr -d ' ') rule board commands installed → $PROJECT/.claude/commands/ (/rules-board, /rules-plugin, …)"
   exit 0
 fi
 # ./install.sh --guard : install only the user-level permission guard (docs/PERMISSIONS_GUIDE.md).
@@ -89,6 +92,15 @@ mkdir -p "$DEST_COMMANDS"
 cp "$REPO_DIR/.claude/commands/"*.md "$DEST_COMMANDS/"
 CMD_COUNT=$(ls "$REPO_DIR/.claude/commands/"*.md | wc -l | tr -d ' ')
 echo "  ✅ $CMD_COUNT commands installed"
+# Earlier versions installed the rule board commands here too. Now they go only to projects that ask (--rule-board).
+# Remove a copy only when it is one this repository shipped; keep one that was edited.
+for f in "$REPO_DIR/.claude/commands-rule-board/"*.md; do
+  n="$(basename "$f")"; old="$DEST_COMMANDS/$n"; [ -f "$old" ] || continue
+  h="$(git -C "$REPO_DIR" hash-object "$old" 2>/dev/null || true)"
+  if cmp -s "$f" "$old" || { [ -n "$h" ] && git -C "$REPO_DIR" log --all --format= --raw --no-abbrev -- ".claude/commands/$n" 2>/dev/null | grep -q "$h"; }; then
+    rm -f "$old"; echo "  removed $n (rule board commands are per project now)"
+  else echo "  ⚠ kept $old: it was edited, so it still loads in every session"; fi
+done
 
 # ── Core agents ───────────────────────────────────────────────────────────────
 echo "Installing core agents → $DEST_AGENTS_CORE/"
@@ -131,7 +143,7 @@ echo "  ✅ hooks staged in $CLAUDE_DIR/hooks/startup/ (project copies made by n
 mkdir -p "$CLAUDE_DIR/scripts/startup"
 install -m 755 "$REPO_DIR/scripts/startup-autonomous-run.sh" "$CLAUDE_DIR/scripts/startup/startup-autonomous-run.sh"
 echo "  ✅ unattended /autonomous supervisor → $CLAUDE_DIR/scripts/startup/startup-autonomous-run.sh (docs/AUTONOMOUS_GUIDE.md §10)"
-for f in startup-project-update.sh startup-project-update.py graph-preflight.sh capability-check.sh; do
+for f in startup-project-update.sh startup-project-update.py graph-preflight.sh capability-check.sh index-usage.py; do
   install -m 755 "$REPO_DIR/scripts/$f" "$CLAUDE_DIR/scripts/startup/$f"
 done
 echo "  ✅ project updater → $CLAUDE_DIR/scripts/startup/startup-project-update.sh --project <dir> [--dry-run] (docs/SDLC_GRAPH.md)"
@@ -148,11 +160,11 @@ TMPL_COUNT=$(ls "$DEST_TEMPLATES/"*.tmpl 2>/dev/null | wc -l | tr -d ' ')
 echo "  ✅ $TMPL_COUNT agent templates installed"
 
 # ── Rule board specialists (EDR/SIEM/CSPM/DSPM/KSPM/NSPM/AI-security) ─────────
-# Rule board specialists are project-specific (vertix security-rule boards). The /rules-board*
-# commands read .claude/agents/rule_board/ project-relative, so they are installed into a project
+# The rule board is project-specific (security-rule reviews). Its /rules-* commands (.claude/commands-rule-board/)
+# read .claude/agents/rule_board/ project-relative, so both are installed into a project
 # with `./install.sh --rule-board <project-dir>`, never into ~/.claude - installing them globally
 # would load 49 unrelated agents into every session.
-echo "Rule board specialists: not installed globally (project-specific)."
+echo "Rule board commands and specialists: not installed globally (project-specific)."
 echo "  To add them to a project: ./install.sh --rule-board <project-dir>"
 
 # ── Project templates (CLAUDE.md template for /init) ─────────────────────────
@@ -269,6 +281,7 @@ echo "  │ map              │ Codebase knowledge base (4 focus areas)        
 echo "  │ discuss          │ Surface assumptions + decisions before /plan   │"
 echo "  │ plan             │ Generate phase specs + goal verification       │"
 echo "  │ design           │ UI/mobile design contract + design gate        │"
+echo "  │ direct           │ Small low-risk phase: build + one review       │"
 echo "  │ develop          │ Implement + test + review + gate               │"
 echo "  │ deploy           │ local | dev/qa (lab k8s) | staging/prod (EKS)  │"
 echo "  │ autonomous       │ Full pipeline end-to-end (one checkpoint)      │"

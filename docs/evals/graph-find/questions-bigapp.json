@@ -1,11 +1,11 @@
 {
- "project": "rera (LandOS) @ b25dfb9 — throwaway clone; keys derived from the files with grep/sed and the graph, checked by hand",
+ "project": "bigapp @ b25dfb9 — throwaway clone; keys derived from the files with grep/sed and the graph, checked by hand",
  "questions": [
   {
    "id": "q01",
    "kind": "requirement",
    "question": "Where is FR-087 (the claimable lane queue) implemented in code? Name the main module and the database table it uses.",
-   "key": "rera_scraper/pipeline/queue.py (enqueue/claim/complete/release); table pipeline_work, created by db_migration/migrations/056_phase7_pipeline_work_queue.sql",
+   "key": "bigapp_scraper/pipeline/queue.py (enqueue/claim/complete/release); table pipeline_work, created by db_migration/migrations/056_phase7_pipeline_work_queue.sql",
    "grade": "correct = queue.py AND pipeline_work; partial = one of them"
   },
   {
@@ -26,8 +26,8 @@
    "id": "q04",
    "kind": "requirement",
    "question": "What does NFR-OBS-007 require, and which code package implements it?",
-   "key": "Stalls detected by heartbeat / write-age / lease expiry, never by status counters (BRD L1497); implemented by rera_scraper/pipeline/health/ (checks_*.py, heartbeat.py, sweep.py); spec health-detector.md; D50",
-   "grade": "correct = the requirement AND rera_scraper/pipeline/health; partial = one"
+   "key": "Stalls detected by heartbeat / write-age / lease expiry, never by status counters (BRD L1497); implemented by bigapp_scraper/pipeline/health/ (checks_*.py, heartbeat.py, sweep.py); spec health-detector.md; D50",
+   "grade": "correct = the requirement AND bigapp_scraper/pipeline/health; partial = one"
   },
   {
    "id": "q05",
@@ -62,7 +62,7 @@
    "id": "q09",
    "kind": "decision",
    "question": "What happened to doc_vision.py and why?",
-   "key": "D45/ADR-030 deleted it (cannot import the banned AGPL pymupdf; 6,041 run_carpet_vision items closed skipped-by-policy); D-101 (2026-08-24) reversed that: ported to pypdfium2 + pypdf and restored; DECISIONS §D: measured 2026-09-14 the revival never completed — rera_scraper/doc_vision.py exists but is DORMANT (zero callers, zero tests), open ruling: connect or delete under FR-101",
+   "key": "D45/ADR-030 deleted it (cannot import the banned AGPL pymupdf; 6,041 run_carpet_vision items closed skipped-by-policy); D-101 (2026-08-24) reversed that: ported to pypdfium2 + pypdf and restored; DECISIONS §D: measured 2026-09-14 the revival never completed — bigapp_scraper/doc_vision.py exists but is DORMANT (zero callers, zero tests), open ruling: connect or delete under FR-101",
    "grade": "correct = AGPL/pymupdf removal AND the D-101 port/restore (module exists now, dormant or not); partial = only the D45 deletion story or only the port"
   },
   {
@@ -111,14 +111,14 @@
    "id": "q16",
    "kind": "cross-cutting",
    "question": "If we change the schema of the pipeline_work table, which modules and migrations are affected?",
-   "key": "migrations 056_phase7_pipeline_work_queue.sql (+ .down) and 084_pw_claim_drain_idx.sql; rera_scraper/pipeline/{queue.py, queue_claim_order.py, queue_depth.py, queue_lanes.py, worker_chain.py, worker_chunks.py, worker_contention.py, worker_run_close.py, worker_slots.py, batch_lifecycle.py, batch_plan.py, batch_rollup.py, select_resolve.py, health/checks_lane_stall.py}, rera_scraper/scheduler.py, work_items_autorun_close.py, work_items_writeback.py, ui/website_refresh.py, scripts/pipeline_*.py",
+   "key": "migrations 056_phase7_pipeline_work_queue.sql (+ .down) and 084_pw_claim_drain_idx.sql; bigapp_scraper/pipeline/{queue.py, queue_claim_order.py, queue_depth.py, queue_lanes.py, worker_chain.py, worker_chunks.py, worker_contention.py, worker_run_close.py, worker_slots.py, batch_lifecycle.py, batch_plan.py, batch_rollup.py, select_resolve.py, health/checks_lane_stall.py}, bigapp_scraper/scheduler.py, work_items_autorun_close.py, work_items_writeback.py, ui/website_refresh.py, scripts/pipeline_*.py",
    "grade": "correct = migration 056 AND queue.py AND >=4 other modules; partial = fewer"
   },
   {
    "id": "q17",
    "kind": "cross-cutting",
    "question": "What does enqueue_fulfillment check before it enqueues a job, and which API module calls it?",
-   "key": "rera_scraper/ingestion/fulfillment.py:195: dedup by work_items.find_open_by_dedup_key (joins an existing open item), per-user rate limit, per-user concurrency, global build-slot acquire, then reserve wallet + enqueue (slot released on failure); called from ui/premium_api.py (title-search Tier-B async, premium report async)",
+   "key": "bigapp_scraper/ingestion/fulfillment.py:195: dedup by work_items.find_open_by_dedup_key (joins an existing open item), per-user rate limit, per-user concurrency, global build-slot acquire, then reserve wallet + enqueue (slot released on failure); called from ui/premium_api.py (title-search Tier-B async, premium report async)",
    "grade": "correct = dedup AND rate/concurrency/slot checks AND premium_api caller; partial = some"
   },
   {
@@ -139,7 +139,7 @@
    "id": "q20",
    "kind": "code-open",
    "question": "How are /api/v1/admin/* routes protected in the live app?",
-   "key": "AuthMiddleware enforces role=admin on every admin path (is_admin_path()) before the handler; handlers then call rera_scraper/auth.py require_admin_team(request, *teams) for the team scope (super-admin always allowed; 401 no principal, 403 wrong role/team)",
+   "key": "AuthMiddleware enforces role=admin on every admin path (is_admin_path()) before the handler; handlers then call bigapp_scraper/auth.py require_admin_team(request, *teams) for the team scope (super-admin always allowed; 401 no principal, 403 wrong role/team)",
    "grade": "correct = middleware role check AND require_admin_team team check; partial = one"
   },
   {

@@ -146,10 +146,10 @@ Every command that spawns an agent prepends this canonical line to the prompt st
 verbatim:
 
 ```text
-GROUND TRUTH: First read docs/PROJECT_FACTS.md — it lists retired/renamed components, hard
-constraints, and environment facts, and it OVERRIDES any conflicting assumption in this prompt
-or your training. If this task touches anything marked RETIRED/superseded there, stop and flag
-it instead of proceeding.
+GROUND TRUTH: docs/PROJECT_FACTS.md and docs/DECISIONS.md OVERRIDE any conflicting assumption in this prompt or your
+training. Your brief holds both; without a `BRIEF` line, read them first. They list retired/renamed components, hard
+constraints, environment facts and settled decisions. If this task touches anything marked RETIRED/superseded/reversed
+there, stop and flag it instead of proceeding. Do not re-litigate an active decision without new evidence.
 ```
 
 ### Layer 3 — SessionStart hook (main sessions)

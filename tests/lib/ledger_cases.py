@@ -261,7 +261,7 @@ def case_phase():
         p = os.path.join(d, "agent_state", "phases", str(n))
         os.makedirs(p)
         json.dump(m, open(os.path.join(p, "manifest.json"), "w"))
-    check("highest OPEN manifest wins over closed 8/9 (rera shape)", ledger.derive_phase(d) == 5)
+    check("highest OPEN manifest wins over closed 8/9 (bigapp shape)", ledger.derive_phase(d) == 5)
     p6 = os.path.join(d, "agent_state", "phases", "6")
     os.makedirs(p6)
     json.dump({"phase": 6}, open(os.path.join(p6, "manifest.json"), "w"))
@@ -534,7 +534,7 @@ def case_updater():
     r = subprocess.run(["bash", UPDATER, "--project", p, "--ledger-only", "--hooks-only"], capture_output=True, text=True)
     check("--ledger-only with --hooks-only is a usage error", r.returncode == 2)
     shutil.rmtree(p)
-    # no settings.json at all (rera's shape): created with ONLY the ledger hooks
+    # no settings.json at all (bigapp's shape): created with ONLY the ledger hooks
     q = tempfile.mkdtemp(prefix="ledger-upd-")
     subprocess.run(["git", "init", "-q", q], check=True)
     os.makedirs(os.path.join(q, ".claude"))

@@ -23,7 +23,7 @@ CLI, every service and region, inside the listed project directories. Add or cha
 touching the kube/lab settings:
 
   python3 ~/.claude/hooks/sdlc-guard-make-policy.py --update --out ~/.config/sdlc-guard/policy.json \
-      --aws-project ~/development/rera [--aws-profile NAME]... [--aws-region ap-south-1]... \
+      --aws-project ~/development/bigapp [--aws-profile NAME]... [--aws-region ap-south-1]... \
       [--aws-ask-services iam,organizations,account,sso-admin,identitystore,eks | none]
       [--aws-anywhere on|off] [--aws-confirm-destructive on|off]
 
@@ -151,7 +151,7 @@ def apply_aws(policy, a):
         aws["anywhere"] = a.aws_anywhere == "on"
     if a.aws_confirm_destructive is not None:
         on = a.aws_confirm_destructive == "on"
-        if a.aws_project:                         # per project (e.g. rera's scripts terminate instances)
+        if a.aws_project:                         # per project (e.g. bigapp's scripts terminate instances)
             for pth in a.aws_project:
                 full = norm(pth)
                 for p in aws["projects"]:

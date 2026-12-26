@@ -110,8 +110,9 @@ If `--incremental` AND no previous mapping exists:
 
 ### Handle --phase
 If `--phase` is provided:
-1. Read `docs/design/phases/${ARG_PHASE}/PHASE_PLAN.md` to get components in scope
-2. Read `docs/IMPLEMENTATION_GUIDELINES.md` §Component Inventory to get file paths for those components
+1. Get the components in scope and their file paths: `python3 .claude/hooks/sdlc-graph.py find "component inventory; components in scope of phase ${ARG_PHASE}"`,
+   then read only the lines it names in `PHASE_PLAN.md` and `docs/IMPLEMENTATION_GUIDELINES.md`
+2. Get the files that matter most in them: `python3 .claude/hooks/sdlc-graph.py repomap --focus <path>,<path>`
 3. Pass the component file paths as scope constraint to each mapper agent
 
 ### Create output directory

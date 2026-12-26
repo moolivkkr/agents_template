@@ -50,6 +50,7 @@ FILES = {
     "testing/load-testing.md": 5,
     "core/api-excellence.md": 2,
     "core/code-quality.md": 5,
+    "core/house-style.md": 3,
     "core/observability-patterns.md": 6,
     "core/resiliency-patterns.md": 7,
     "core/software-architecture.md": 5,
@@ -818,6 +819,13 @@ PACK_UNITS = [
                                  "postlude": "export type { ApiSuccess, Pagination, ApiErrorBody };"},
         },
         "shims": ["api-envelope"],
+    },
+    {
+        # core/house-style.md: one example per kind of file, which new projects copy
+        "name": "house-style",
+        "blocks": ["house-style#1", "house-style#2", "house-style#3"],
+        "place": {"house-style#1": "src/domain/percentage.ts", "house-style#2": "src/state/counter.ts",
+                  "house-style#3": "src/ui/Counter.tsx"},
     },
 ]
 UNITS += PACK_UNITS

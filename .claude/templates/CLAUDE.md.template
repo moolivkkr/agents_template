@@ -22,6 +22,13 @@ assumption** in prompts, specs, or model training. If a task references anything
 
 ---
 
+## Finding your way around the code
+
+Before you grep or open files to learn who uses something, what a change reaches, or how a request flows, ask the code
+index: `python3 .claude/hooks/sdlc-graph.py consumers | impact | flow <symbol | file | "METHOD /path">` (`consumers` also
+takes `table:NAME`; `flow` takes no file). It refreshes itself. Read only the lines it names, and check
+`possible_callers` yourself. Search text for strings, config and comments, or when it fails.
+
 ## Asking about this project
 
 Only if `agent_state/config/graph-policy.json` has `"interactive": true` (off by default): for questions about
@@ -113,6 +120,7 @@ Full setup: [docs/IMPLEMENTATION_GUIDELINES.md](docs/IMPLEMENTATION_GUIDELINES.m
 | `/docs` | Optional documents (architecture diagrams, ADR files, developer docs, sketches…) — lean/off by default; `/docs <what>` makes a fresh sha-stamped snapshot, `--enable=<key>` turns one back on |
 | `/autonomous [--resume]` | Full pipeline init → map → discuss → plan → design → develop → accept with ONE human checkpoint; kept running by the autonomous-continue Stop hook (see docs/AUTONOMOUS_GUIDE.md) |
 | `/remember <fact>` | Record a Tier 0 ground-truth fact (retired/renamed component, constraint) — propagates to every session + subagent |
+| `/direct [--phase=N]` | Only when you ask for it: a small, low-risk phase the short way (one builder, one combined review, scripted test re-run, gate; no reconciliation). No sign-in, customer data, payments, database or infrastructure |
 | `/plan --phase=N` | Plan a phase before implementing |
 | `/develop --phase=N` | Implement a phase end-to-end |
 | `/converge --phase=N` | Generate catch-up tasks where code lags the spec (as-spec-wins; inverse of reconcile) |

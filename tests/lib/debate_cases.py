@@ -260,6 +260,11 @@ check("DS-30", (2, True), (rc, any("INCOMPLETE: a person decides" in b for b in 
 fresh(); req("db"); debate("db"); req("db", options=[{"id": "A", "label": "a"}, {"id": "B", "label": "b"}, {"id": "C", "label": "c"}])
 rc, rep, T = status("--check")
 check("DS-31", ("stale", 2), (T["db"]["status"], rc), "a verdict for an earlier version of the request is stale and blocks")
+fresh(); req("db"); debate("db")
+for i in (1, 2):
+    d = os.path.join(W, "agent_state", "debates", f"archived-2026010{i}T000000Z"); os.makedirs(d); shutil.copy(os.path.join(W, "agent_state", "debates", "db.verdict.json"), d)
+    rc, rep, T = status("--check")
+    check(f"DS-31{'ab'[i - 1]}", (i + 1, i == 2), (T["db"]["rounds"], any("the limit is 2" in r for r in T["db"]["review"])), f"{i + 1} rounds of one topic are counted" + (", and the third is shown for review" if i == 2 else ""))
 fresh(); req("db", phase=5); debate("db", phase=3)
 rc, rep, T = status("--check")
 check("DS-32", True, any("phase 3, the request is phase 5" in p for p in T["db"]["problems"]), "a verdict from another phase doesn't answer this request")
@@ -485,7 +490,7 @@ check("DL-15", "2", settings.get("env", {}).get("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_
 orch = read(".claude/commands/develop-orchestrator.md")
 check("DL-16", True, "debate-status.py" in orch.split("### Wave 0c")[1].split("\n```\n")[0] and "NEEDS_DECISION <topic>" in orch,
       "the orchestrator stages debate-status.py and handles NEEDS_DECISION returns")
-SPAWNERS = ["accept", "autonomous", "benchmark", "demo", "deploy", "design", "develop", "develop-orchestrator", "discuss", "docs",
+SPAWNERS = ["accept", "autonomous", "benchmark", "demo", "deploy", "design", "develop", "develop-orchestrator", "direct", "discuss", "docs",
             "hotfix", "init", "map", "optimize", "plan", "product-workflows", "recon", "reconcile", "review", "rollback", "stitch",
             "test", "ui-audit", "board-review"]
 spawn_like = [os.path.basename(p)[:-3] for p in glob.glob(os.path.join(REPO, ".claude/commands/*.md"))

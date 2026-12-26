@@ -24,6 +24,12 @@ arguments:
 
 **This command runs in the parent session itself, not in a subagent.**
 
+> **After a compaction or a resume, re-read this file before you act.** Claude Code keeps only the first
+> 5,000 tokens of a command when it compacts, about a fifth of this one, so the later waves are gone from
+> your context. Read `checkpoints/compact-context.md`, then `grep -n '^## \|^### '` this file
+> (`~/.claude/commands/startup/develop-orchestrator.md`) and read the section of the wave you're about to run
+> plus "Spawning agents and reading what they return". Do the same whenever you can't quote a wave's rules.
+
 The parent reads this script and executes each wave as a separate Agent tool call, verifying outputs between waves. This is the structural enforcement that prevents review/acceptance steps from being dropped.
 
 ---
@@ -56,7 +62,7 @@ cat > "agent_state/phases/${PHASE}/checkpoints/wave-${WAVE_NUM}.json" << EOF
   "ts": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "phase": ${PHASE},
   "wave_completed": ${WAVE_NUM},
-  "wave_next": $((WAVE_NUM + 1)),
+  "wave_next": "<next in 1, 2, 3.5, 3, 4, 5, 6>",
   "git_sha": "$(git rev-parse --short HEAD)",
   "artifacts_produced": [<list files created this wave>],
   "findings_summary": "<extract from agent result>",
@@ -87,7 +93,7 @@ Don't pause, wrap up, or skip work because the conversation is getting long. The
 
    ## RESUME INSTRUCTIONS
    If this session was compacted or restarted, read THIS file + docs/design/phases/${PHASE}/phase_context.md.
-   Then continue directly to Wave $((WAVE_NUM + 1)) of the develop-orchestrator.
+   Then re-read the next wave's section in ~/.claude/commands/startup/develop-orchestrator.md (compaction drops it) and run it.
    Do NOT re-run Waves 1-${WAVE_NUM}. Do NOT re-read files already summarized below.
 
    ## Phase Goal
@@ -111,17 +117,18 @@ Don't pause, wrap up, or skip work because the conversation is getting long. The
    - Files modified this session: $(git diff --name-only HEAD~${WAVE_NUM} HEAD 2>/dev/null | wc -l | tr -d ' ') files
 
    ## Next Steps
-   - Wave $((WAVE_NUM + 1)): <what this wave does — copy from orchestrator>
+   - Wave <next: 1, 2, 3.5, 3, 4, 5, 6 in that order>: <what this wave does — copy from orchestrator>
    - Remaining waves after that: <list>
    EOF
    ```
 
-**After a compaction or a resumed session**, read `compact-context.md` first, then `phase_context.md`, and continue with the wave its Next Steps names. Don't re-run completed waves or re-read files it already summarizes.
+**After a compaction or a resumed session**, read `compact-context.md` first, then `phase_context.md`, re-read the section of the wave its Next Steps names, and run that wave. Don't re-run completed waves or re-read files it already summarizes.
 
 ## Wave 0: SCALE THE WORKFLOW DEPTH
 
 Before Wave 1, classify phase complexity and scale how many waves run — do not pay full
-six-wave ceremony for a typo fix. See `~/.claude/skills/core/scale-adaptive-depth.md`.
+six-wave ceremony for a typo fix. See `~/.claude/skills/core/scale-adaptive-depth.md`. (`/direct` is a shorter
+path that merges the reviews and leaves out reconciliation. Use it only when the owner asks for it by name.)
 
 | Class | Signals | Waves to run |
 |-------|---------|--------------|
@@ -133,6 +140,17 @@ six-wave ceremony for a typo fix. See `~/.claude/skills/core/scale-adaptive-dept
 Complexity also drives model routing (`model-routing.md`); this drives *workflow depth*. Upgrades
 allowed mid-run (escalate if a "small" phase turns out to touch a shared layer); never silently
 downgrade. Record the chosen class in the Wave-0 checkpoint.
+
+### Wave 0a — Preconditions (hard stops, before anything is spawned)
+
+Run the bash blocks of these sections, in this order. Both files live in `~/.claude/skills/core/develop-steps/`:
+1. `step-0-5-implementation-readiness-gate.md`: the whole file (specs, context, verification and BRD coverage exist).
+2. `step-0-orient.md`: only "Gate check", "Cross-Phase Contract Validation", "Breaking Change Detection",
+   "Schema Evolution Validation" and "Breaking Change Propagation". Skip the last four on phase 1.
+
+A `⛔ BLOCKED` line stops the phase: fix the specs or take the choice to the user (under `--auto`, record it as
+an auto-resolved decision). `reports/schema_evolution.md` must exist from phase 2 on, because Wave 6 refuses to
+force a gate over an unresolved breaking change and can only see it there.
 
 ### Wave 0b — Write the Expected Agent Roster (execution guarantee)
 
@@ -236,7 +254,7 @@ implementation phase: `verify-gate.sh` enforces them as a floor.)
 UPD="$HOME/.claude/scripts/startup/startup-project-update.sh"
 [ -x "$UPD" ] && { "$UPD" --project "$PWD" --hooks-only --quiet \
   || echo "⚠ project updater exit $? (1 = a hook edited in this project was kept, see diff; 3 = python3 preflight failed)"; }
-for h in verify-gate.sh junit-to-sidecar.py tc-inventory.py sdlc-graph.py commands-table.py acceptance-map.py docs-policy.py debate-status.py remember.sh stitch-state.py stitch-capture.mjs stitch-fidelity.py; do
+for h in verify-gate.sh junit-to-sidecar.py tc-inventory.py sdlc-graph.py commands-table.py acceptance-map.py docs-policy.py debate-status.py remember.sh stitch-state.py stitch-capture.mjs stitch-fidelity.py plan-tasks.py; do
   [ -f ".claude/hooks/$h" ] || { mkdir -p .claude/hooks && cp "$HOME/.claude/hooks/startup/$h" .claude/hooks/ && chmod +x ".claude/hooks/$h"; } \
     || echo "⛔ BLOCKED: .claude/hooks/$h missing and not staged in ~/.claude/hooks/startup (run ./install.sh from the framework repo)"
 done
@@ -281,12 +299,25 @@ Every `Agent prompt:` in this orchestrator MUST begin with the ground-truth inje
 Tier 0 facts reach every subagent (subagents do not inherit the conversation). Prepend verbatim:
 
 ```
-GROUND TRUTH: First read docs/PROJECT_FACTS.md (Tier 0 facts) AND docs/DECISIONS.md (Tier 0.5
-settled decisions). They list retired/renamed components, hard constraints, environment facts, and
-prior decisions with rationale, and they OVERRIDE any conflicting assumption in this prompt or your
-training. If this task touches anything marked RETIRED/superseded/reversed there, stop and flag it
-instead of proceeding. Do not re-litigate an active decision without new evidence.
+GROUND TRUTH: docs/PROJECT_FACTS.md and docs/DECISIONS.md OVERRIDE any conflicting assumption in this prompt or your
+training. Your brief holds both; without a `BRIEF` line, read them first. They list retired/renamed components, hard
+constraints, environment facts and settled decisions. If this task touches anything marked RETIRED/superseded/reversed
+there, stop and flag it instead of proceeding. Do not re-litigate an active decision without new evidence.
 ```
+
+**Briefs are automatic.** When an agent starts, the `agent-brief.py` hook writes its facts, decisions, requirements, spec
+sections and work list to `agent_state/graph/briefs/phase-N/<agent>.md` and tells it to read that first. The reading and
+`context` / `diff-context` instructions in the prompts below are then already done; they are for a project without the
+hook. Don't paste document text into a prompt, and don't tell an agent to read a whole document.
+**One component per agent.** In the prompt, name the spec files (`docs/design/phases/N/specs/<name>.md`) or the requirement IDs
+the agent works on. Its brief then holds those in full, with line ranges for everything else.
+**Large phases: split the reading, not the detail.** Run `python3 .claude/hooks/sdlc-graph.py split --phase "${PHASE}" --tokens 40000`. One line: one
+instance of each agent below, as usual. Several groups: start one instance per group, together, each naming its group's files
+and writing `<report>-g<k>.md`. When they return, start one more instance without file names: it reads the group reports,
+checks what lies between components (shared contracts, names, order, requirements nobody covers) and writes the normal report,
+with every group finding in it. This applies to
+`code_reviewer_I`, `code_reviewer_II`, `security_reviewer` and `spec_impl_reconciler`; developers and test writers get one component
+or task each where the task graph has more than one.
 
 The wave prompts below omit this line only for brevity — you must add it to each. See
 `~/.claude/skills/core/shared-context-protocol.md`.
@@ -305,6 +336,8 @@ Follow `~/.claude/skills/core/child-returns.md` for every spawn in this orchestr
   fix loop, a replan cap), write `agent_state/debates/<topic>.request.json` yourself, with
   `from_agent: develop-orchestrator`, and then run the debate the same way.
 - **Run non-blocking requests at the end of the wave that raised them.**
+- **Spawn roles by name, never `general-purpose`.** A generic agent gets no work list from the project graph, no
+  skill packs and no roster credit, so it re-reads whole specs to find what `sdlc-graph.py context` would hand it.
 
 **Budgets — follow `~/.claude/skills/core/subagent-supervision.md` for every spawn.** In short:
 - **Size first:** estimate the tool calls (units × calls per unit). Split anything over about 60
@@ -314,9 +347,15 @@ Follow `~/.claude/skills/core/child-returns.md` for every spawn in this orchestr
   - a warning at the soft limit;
   - tools denied at the hard limit, apart from a short commit/checkpoint window;
   - a stop after 2 permission refusals.
+- **Don't message an agent that finished more than 5 minutes ago.** Its context (often 100k tokens) is no longer cached and is paid for again
+  at full price; one measured build did this 13 times for 1.6 million tokens. Start a new agent for a new task, with only that task and
+  the paths it needs. Message the old one only within 5 minutes, or when it alone knows something the files don't.
+- **Never ask a test writer to refresh its evidence after a fix.** `test_runner` re-runs every tier and rewrites the writers' sidecars (3v, 5v).
 - **Act on the returns:** `PARTIAL budget:<kind>` means relaunch a smaller task from its checkpoint.
   `BLOCKED <refusal>` means send it to the human; never relaunch it, and never hand it to another agent.
 - **Check while agents run:** at every wake-up run `python3 .claude/hooks/agent-budget.py status`.
+  - `UNTESTED` (with `--all`): the agent finished with code edits after its last passing build or test. Run the
+    build gate on its files before you accept the result.
   - `RUNAWAY`: `SendMessage` "stop, commit, checkpoint, return"; if it's still running at the next
     wake-up, `TaskStop` it and relaunch smaller.
   - Never report "still running" twice without reading `status`.
@@ -330,6 +369,36 @@ Follow `~/.claude/skills/core/child-returns.md` for every spawn in this orchestr
 The project settings cap nesting at two levels (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2`):
 - this session → `debate_moderator` → researchers, advocates and arbitrators is the deepest a debate goes
 - a wave agent never spawns the moderator itself
+
+## Schedule: every step runs, each as soon as its inputs exist
+
+Wave numbers name the steps and their evidence. They are not a queue. In a measured phase the reviewers sat idle for
+28 minutes behind tests they don't read. After the last Wave 2 merge and build gate, run these batches, each one a
+single message with all its agents:
+
+| Batch | Starts after | Agents (those in the roster) |
+|---|---|---|
+| 1 | Wave 3.5 deploy | 3a unit, 3b integration, `ui_test_agent`, `mobile_test_agent`; all of Track A except `code_quality_verifier` and `mobile_platform_auditor`; `spec_impl_reconciler`; `acceptance_test_agent` (after its pre-step); `reliability_agent` |
+| 2 | batch 1 | `e2e_orchestrator`, `mobile_e2e_orchestrator`, `code_quality_verifier` (it also reads the tests). `mobile_platform_auditor` follows the device run |
+| 3 | batch 2 | `test_runner` (3v). Then `spec_test_reconciler`, which needs its results. Then `performance_agent` and `system_test_agent`, each alone: load and restarts would spoil the others' results |
+| 4 | batch 3, with **every** report of batches 1-3 written | One fix round for everything found in 1-3 (Wave 4 fix loop), then Wave 5v |
+
+- **An agent that needs another agent's file starts after that agent has returned,** and only if the file is there. Never tell an
+  agent to wait or check for a file. In one build `test_runner` was refused after 25 seconds, and `spec_test_reconciler`, started with
+  it, checked for its results for 12 minutes.
+- In spawn prompts, don't add "stop on any refusal": the operating contract says when an agent stops and when it carries on.
+- Record `wave4_sha` just before batch 1. Test files committed later are read by `code_quality_verifier` and
+  `spec_test_reconciler`, and Wave 5v reviews the security of everything after that commit.
+- If the deploy takes over 2 minutes (a cluster), start the batch 1 agents that only read code (3a, 3b, reviewers without
+  a browser, `spec_impl_reconciler`) while it runs, and the ones that need `APP_BASE_URL` when it is healthy.
+- Nobody edits product code during batches 1-3. Findings wait for the one fix round, so every report describes the
+  same code. The exception is an app that doesn't start: fix that first.
+- **No fix round before the last first review.** List the roster's agents without a report before you start batch 4. In a
+  measured build `code_quality_verifier` first ran after the fixes and found a real bug, which cost a second round. If a
+  debate holds up batch 4, use the wait to finish batches 2 and 3.
+- **One owner per expensive check.** Repeat runs, mutation testing and the full regression belong to `test_runner`;
+  extra browsers and accessibility settings to `e2e_orchestrator` and `accessibility_auditor`. Builders and test
+  writers don't run them as well.
 
 ## Wave 1: ORIENT + AUDIT
 
@@ -389,6 +458,35 @@ echo "Wave 2 mode: N=${N} ${TRIGGER:+(trigger=$TRIGGER)}"
 If `N == 1` → run **Wave 2A**. If `N >= 2` → run **Wave 2B** (and add `solution_selector` to the
 roster — see below). For TRIVIAL/SMALL/STANDARD classes with no trigger, `N` stays 1 and the manifest
 records `candidate_selection: skipped (class=${CLASS}, no trigger)`.
+
+### Wave 2 first: one working slice, running
+
+Don't build every layer in full before anything runs. When PHASE_PLAN.md names a **First working slice** (one
+in-scope workflow, the thinnest path through migration → service → endpoint → screen), take it through 2A.1-2A.5
+with only the code that path needs, deploy it with the Wave 3.5 command, and drive it once for real: the HTTP
+calls, or the screen in a browser. Record the URL, the commands and their output in `impl/slice.md`.
+
+Don't start the rest of the phase until the slice works. A slice that can't run shows an environment, contract
+or wiring problem while it is still cheap to fix. Then widen: run the remaining work through 2A as below. The
+slice is not test evidence for the gate; Waves 3-5 still run in full on the finished phase.
+
+### Wave 2 parallel work: the task graph decides
+
+```bash
+python3 .claude/hooks/plan-tasks.py --phase "${PHASE}"
+```
+- Exit 0: run its batches in order. A batch of one runs in the main checkout. Tasks in a larger batch depend on
+  nothing in each other and own no common file, so commit, then spawn them together, each in its own worktree:
+  `git worktree add -b "task/p${PHASE}-<id>" "agent_state/phases/${PHASE}/tasks/<id>" HEAD`. The prompt names that
+  folder as the working directory, the task's `Files` cell as the only code paths it may change, and the main
+  checkout's absolute path for progress files (`impl/*.md`, manifests, `execution.jsonl`). Name the folder by its path in the prompt:
+  the agent then gets a brief with full paths and index commands that answer from its own worktree.
+- **Merge one at a time, in table order,** never in finishing order, and run the parent build gate after each
+  merge. A failed merge or build goes back to that task's role; the remaining merges wait. Keep a failed
+  worktree for inspection and remove the merged ones (`git worktree remove`).
+- Exit 1: fix the table (cycle, unknown dependency, a task without files). Exit 2: no table; run 2A in order.
+- A UI task that depends on a service task only for types already written in `data-contracts.md` doesn't depend on it.
+  Correct such a row before running the batches; the UI task builds against the types, and the merge proves the fit.
 
 ### Wave 2A — Single Implementation (default)
 
@@ -507,6 +605,7 @@ STARTING STRATEGY: ${STRATEGY}  (interface-first | test-first | data-model-first
 Read the phase specs whole: docs/design/phases/${PHASE}/specs/ + IMPLEMENTATION_GUIDELINES.md (a candidate builds
 every layer and its own tests, so no role slice from sdlc-graph.py context applies).
 Implement ALL in-scope components AND write your own tests (unit + this surface's TC-* IDs).
+Who uses what in the code: `cd <your worktree> && python3 ${PROJECT_DIR}/.claude/hooks/sdlc-graph.py consumers \"<name>; <name>\"`.
 The Wave 2A RULES and BUILD GATE apply (read them above). Do NOT read/merge from sibling candidate worktrees. Commit in THIS worktree only.
 Return: files created + one line on how your strategy shaped the design."
 ```
@@ -575,6 +674,8 @@ fi
 
 ## Wave 3: TEST (SEPARATE AGENTS PER TIER)
 
+When each agent starts: §Schedule.
+
 **CRITICAL: Spawn SEPARATE agents for each test tier.** A single agent cannot reliably write unit + integration + E2E tests — it exhausts context on the first tier and silently drops the rest. This was proven in dlp_composer where a single test agent produced unit tests but ZERO integration, ZERO E2E, ZERO component tests.
 
 **Spawn each tier by ROLE name** (`subagent_type: <role>`). The generated agents in
@@ -585,11 +686,9 @@ skill packs (the stack's test framework, mock tool, Playwright/Maestro, traceabi
 ### Order — every test runs against the build the gate certifies
 
 ```
-Wave 3a unit_test_agent ─┐  (parallel; no running app needed)
-Wave 3b integration_test_agent ─┘
-      ↓
 Wave 3.5 DEPLOY — k8s: dev → promote the same digests to qa · compose: up · CLI: build   ⇒ APP_BASE_URL
       ↓
+Wave 3a unit_test_agent, 3b integration_test_agent (parallel, with 3c/3d and the reviewers; no running app needed)
 Wave 3c ui_test_agent → e2e_orchestrator (web) | e2e_orchestrator (non-web) ─┐ against APP_BASE_URL
 Wave 3d mobile_test_agent → mobile_e2e_orchestrator                          ─┘ (parallel)
       ↓
@@ -840,6 +939,20 @@ Fill the Writer-vs-Independent table; any mismatch in totals or failures is BLOC
 Produce: agent_state/phases/${PHASE}/reports/test_results.md + test_results.json"
 ```
 
+### Before 3v: test changes are explained (seconds, no agent)
+
+Run this as soon as the test writers have returned and committed, and again after a fix round that touched tests. Found
+later, a missing comment means a new commit and a full re-run of every tier.
+
+```bash
+W="$(mktemp -d)/weakening.json"
+python3 .claude/hooks/tc-inventory.py --phase "${PHASE}" --diff-base "$(cat agent_state/phases/${PHASE}/base_sha)" --out "$W" >/dev/null
+jq -r '(.weakening_unacknowledged[] | "⛔ \(.kind) \(.file):\(.line) needs \(.needs // "an acknowledgement")"),
+       (.test_change_invalid[] | "⛔ invalid TEST-CHANGE \(.file):\(.line)")' "$W"
+```
+Each line goes back to the writer of that test: undo the change, or add the `TEST-CHANGE` comment with the real reason.
+A skip in a new test counts too. Start `test_runner` when nothing is printed. `spec_test_reconciler` still runs the whole check.
+
 ### Wave 3 Verification (every scheduled track must pass)
 
 ```bash
@@ -909,8 +1022,7 @@ reconcilers, and the dependency scan get dropped from a run. Spawn each reviewer
 SEPARATE, NAMED agent. Every agent below maps 1:1 to an entry in the Wave-0 roster and every one
 must produce its named report; Wave 6 blocks if any is missing.
 
-Spawn Track A (reviewers, parallel), Track C (reconcilers, parallel with A), Track B (acceptance) and
-Track D (reliability/performance, when in the roster) — all concurrently where independent. First
+Start them as §Schedule says: most run beside the Wave 3 test writers, not after them. First
 record the commit the reviewers see, so Wave 5v can re-review exactly what changed after them:
 `git rev-parse HEAD > agent_state/phases/${PHASE}/wave4_sha`.
 
@@ -918,7 +1030,7 @@ record the commit the reviewers see, so Wave 5v can re-review exactly what chang
 
 ```
 Wave 4 Track A (parallel):
-  ├─ Agent: code_reviewer_I          → reports/code_review_I.md        (style, idioms, naming)
+  ├─ Agent: code_reviewer_I          → reports/code_review_I.md        (correctness: logic, edge cases, races, failure paths)
   ├─ Agent: code_reviewer_II         → reports/code_review_II.md       (architecture, layer boundaries)
   ├─ Agent: security_reviewer        → reports/security_review.md      (OWASP + project constraints)
   ├─ Agent: tenant_isolation_verifier → reports/tenant_isolation.md    (only if multi-tenant; see IMPL_GUIDELINES)
@@ -932,8 +1044,7 @@ Wave 4 Track A (parallel):
 ```
 
 Spawn every Track A agent with `subagent_type: <agent name>` so it loads its own checks and skill
-packs. `code_reviewer_II` runs in parallel with `code_reviewer_I`; if I's report already exists when II
-finishes its own pass, II de-duplicates against it (a soft `runs_after`, not a hard wait).
+packs. `code_reviewer_I` and `code_reviewer_II` run in parallel and don't read each other's reports.
 
 > `accessibility_auditor` runs only for web-UI phases and tests the BUILT UI (axe/keyboard/contrast/
 > ARIA) — distinct from the design-time `design_quality_reviewer`. It requires the app running (Wave
@@ -1133,6 +1244,11 @@ phase passes; record it as a forced-gate blocker only with the owner's approval)
 
 ### Track A/C Fix → Re-Review Loop (do NOT defer all fixes to Wave 5)
 
+Fix everything in one round: collect the findings of all reports and all test failures, group them by owning role,
+and send each role its whole list once. Roles whose files don't overlap run together. Then re-run the raising
+agents together. Give each fixer the finding's suggested fix and the exact check that proves it; it applies the fix, runs
+that check and the build gate, and stops. Comparing alternatives is a separate decision, not part of a fix.
+
 BLOCKING findings from a reviewer/reconciler must be fixed and **re-verified by re-running only that
 same agent** — not merely re-tested. This is the closed loop from `review.md`; without it a reviewer
 finding is "addressed" without proof.
@@ -1270,14 +1386,14 @@ STALE="$(for f in "$P"/reports/*.json agent_state/reconciliation/phase-${PHASE}/
 echo "stale evidence:"; echo "${STALE:-  none}"
 ```
 
-When anything is stale, in this order:
+When anything is stale: step 1, then steps 2, 3 and 5 together, then step 4 last:
 1. **Redeploy.** On k8s run `PHASE=${PHASE} scripts/k8s/deploy.sh dev && PHASE=${PHASE} scripts/k8s/deploy.sh qa`,
    which gives fresh `deploy_dev`/`deploy_qa` evidence. On compose, rebuild and restart.
 2. **Re-run the tests.** Spawn `test_runner` (subagent_type: test_runner): every tier at `CODE_SHA`,
    refreshing each tier sidecar (the Wave 3v prompt).
 3. **Re-run the runtime tiers if the code under them changed.** Re-spawn `mobile_e2e_orchestrator`
    if mobile code changed, and `acceptance_test_agent` if any code changed since its run.
-4. **Re-run the inventory LAST, unconditionally,** after steps 2–3 (and after Track B/D acceptance and
+4. **Re-run the inventory LAST, unconditionally,** after steps 2, 3 and 5 (and after Track B/D acceptance and
    performance have their final sidecars). Re-spawn `spec_test_reconciler` with EVERY results sidecar:
    `sdlc-graph.py gate --tc-only --results reports/test_results.json reports/acceptance_report.json reports/performance_results.json reports/e2e_results.json [reports/mobile_e2e_results.json …] --diff-base …`.
    Otherwise the gate reads a Wave 4 inventory in which acceptance/performance rows are still UNTESTED.
@@ -1668,6 +1784,10 @@ Gate: PASSED (score <N>) · <date> · <NN> agents · <duration>
 **4b. Regenerate the consolidated ledger:** run `/worklog` (it reads manifest + PHASE_SUMMARY +
 DECISIONS + execution.jsonl and rewrites `docs/WORKLOG.md`). Commit `docs/WORKLOG.md` and
 `docs/DECISIONS.md` with the gate.
+
+**Record how the index was used:** `python3 ~/.claude/scripts/startup/index-usage.py . --agents >
+agent_state/phases/${PHASE}/reports/index_usage.txt || true`. It reads the session logs and counts uses, misses and their cost per
+step. Report its TOTAL and "used the index" lines with the phase result. It never blocks the gate.
 
 **4c. Promote phase decisions:** ensure every decision captured in
 `agent_state/phases/${PHASE}/decision-log.md` that has lasting scope has a `D-NNN` entry in

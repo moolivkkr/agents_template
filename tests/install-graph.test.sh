@@ -63,6 +63,13 @@ check "manifest staged with every framework hook + its known versions" \
 check "updater + preflight installed to ~/.claude/scripts/startup" '[ -x "$SC/startup-project-update.sh" ] && [ -x "$SC/startup-project-update.py" ] && [ -x "$SC/graph-preflight.sh" ]'
 check "install prints the sdlc-graph summary line" 'grep -q "sdlc-graph: enabled (OK — python" <<<"$out"'
 check "install wrote nothing outside the sandbox HOME" '[ -d "$HOME/.claude/commands/startup" ]'
+check "rule board commands are not installed globally" '! ls "$HOME/.claude/commands/startup/"rules-*.md 2>/dev/null | grep -q .'
+RB="$HOME/.claude/commands/startup"; cp "$ROOT/.claude/commands-rule-board/rules-board.md" "$RB/"; echo "my own edit" > "$RB/rules-plugin.md"; echo mine > "$RB/rules-other.md"
+out3="$(bash "$ROOT/install.sh" 2>&1)"
+check "a later install removes an unchanged old rule board command and keeps an edited one" '[ ! -e "$RB/rules-board.md" ] && [ -f "$RB/rules-plugin.md" ] && [ -f "$RB/rules-other.md" ] && grep -q "kept .*rules-plugin.md" <<<"$out3"'
+rm -f "$RB/rules-plugin.md" "$RB/rules-other.md"
+mkdir -p "$W/p-rules"; bash "$ROOT/install.sh" --rule-board "$W/p-rules" >/dev/null 2>&1
+check "--rule-board gives a project the commands and their specialists" '[ "$(ls "$W/p-rules/.claude/commands/" | grep -c "^rules-")" -eq 8 ] && [ -f "$W/p-rules/.claude/agents/rule_board/rule_board_moderator.md" ]'
 H2="$W/home2"; mkdir -p "$H2"
 out="$(HOME="$H2" PATH="$W/nosqlite:$PATH" bash "$ROOT/install.sh" 2>&1)"; rc=$?
 check "install.sh with a broken python3 still installs (exit 0) and warns loudly" \

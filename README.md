@@ -66,7 +66,7 @@ Pipeline diagnostics:
 
 | Area | Change | Guide |
 |------|--------|-------|
-| **AWS for your projects (2026-10)** | The guard allows the real AWS CLI inside project directories you list in its policy (`make-policy --update --aws-project ~/development/rera`): every service and region, including run/terminate instances, security groups and `s3 rm\|rb`. IAM, Organizations, account, Identity Center and EKS ask (`--aws-ask-services none` to allow). Commands that print credentials stay denied (`configure export-credentials`, `sts get-session-token\|assume-role`, `eks get-token\|update-kubeconfig`); `ecr get-login-password` passes only piped into a `--password-stdin` login. Optional profile, account and region pins. Outside listed projects: LocalStack only, as before. boto3/SDK programs aren't visible to the guard | [docs/PERMISSIONS_GUIDE.md](docs/PERMISSIONS_GUIDE.md#aws-for-your-projects) |
+| **AWS for your projects (2026-10)** | The guard allows the real AWS CLI inside project directories you list in its policy (`make-policy --update --aws-project ~/development/bigapp`): every service and region, including run/terminate instances, security groups and `s3 rm\|rb`. IAM, Organizations, account, Identity Center and EKS ask (`--aws-ask-services none` to allow). Commands that print credentials stay denied (`configure export-credentials`, `sts get-session-token\|assume-role`, `eks get-token\|update-kubeconfig`); `ecr get-login-password` passes only piped into a `--password-stdin` login. Optional profile, account and region pins. Outside listed projects: LocalStack only, as before. boto3/SDK programs aren't visible to the guard | [docs/PERMISSIONS_GUIDE.md](docs/PERMISSIONS_GUIDE.md#aws-for-your-projects) |
 | **Phase ledger, step 1 (2026-10)** | Hooks, not agents, now record each phase: subagent spawns, starts and finishes (matched exactly through the harness's tool_use_id/agentId), files each agent touched, Bash commands, task items and turn errors, in `agent_state/ledger/`. Observe-only: it never blocks and always exits 0. An optional task card on SubagentStart gives the subagent its phase, task id and facts/decisions versions. `python3 .claude/hooks/ledger.py report --phase N [--compare-roster]` shows unfinished subagents, spawns that never started and files edited concurrently. `startup-project-update.sh --ledger-only` installs only the ledger in an existing project | [docs/PHASE_LEDGER.md](docs/PHASE_LEDGER.md) |
 | **Amazon EKS staging/prod (2026-10)** | `/startup:deploy --target=staging\|prod` runs the same kustomize base on EKS Auto Mode (D-003) with RDS PostgreSQL, External Secrets + Pod Identity, ECR digest promotion from qa (`promote-eks.sh`), GitHub OIDC CI and Terraform with S3-native locking (`.claude/templates/k8s/eks/`). **Humans or CI deploy it; the guard denies agents.** Prod needs a typed or Environment-approved confirmation and only runs digests that were HEALTHY on staging. Validated offline only (`tests/eks-templates.test.sh`); never run against real AWS | [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) |
 | **D-001 migrator policy (2026-10)** | On RDS the migrator can't be BYPASSRLS, so every FORCE-RLS table gets a migrator-only policy (`app_grant_migrator()`, `databases/postgres.md`), the same on the lab and EKS. A `db-rls-check` Job runs as the app role on every deploy and fails it on a missing policy, an unconditional policy that reaches the app role, or rows readable with no tenant set. Wired into the archetypes, `migration_safety_reviewer` and `tenant_isolation_verifier` | [docs/DEPLOYMENT_GUIDE.md §5](docs/DEPLOYMENT_GUIDE.md#5-database-roles) |
@@ -90,7 +90,7 @@ Pipeline diagnostics:
 | **Dependency graph** | `downstream:` is now derived by `.claude/agents/_sync-deps.py`; `tests/dependency-graph.test.sh` checks agents ↔ commands ↔ skills in CI | [Contributing](#contributing-to-the-framework) |
 | **Fixes** | TC-ID scanners now match `TC-[A-Z0-9]+` (they missed `TC-E2E-*`/`TC-A11Y-*`) and scan `e2e/`, `apps/`, `mobile/` incl. Maestro YAML; generated agents keep the bare role as `name:`; report names unified (`quality_gate.md`; reconciliation reports in `agent_state/reconciliation/phase-N/`); `product_api_researcher` wired into `/product-workflows` Step 2b; every agent loads at least one skill pack | — |
 
-**Guides:** [Autonomous runs](docs/AUTONOMOUS_GUIDE.md) · [Deployment (local, dev/qa, EKS)](docs/DEPLOYMENT_GUIDE.md) · [Project graph + TC gate + updater](docs/SDLC_GRAPH.md) · [Google Stitch design](docs/STITCH_DESIGN_GUIDE.md) · [React Native mobile](docs/MOBILE_GUIDE.md) · [Permissions and the guard](docs/PERMISSIONS_GUIDE.md)
+**Guides:** [Autonomous runs](docs/AUTONOMOUS_GUIDE.md) · [Deployment (local, dev/qa, EKS)](docs/DEPLOYMENT_GUIDE.md) · [Project graph + TC gate + updater](docs/SDLC_GRAPH.md) · [Google Stitch design](docs/STITCH_DESIGN_GUIDE.md) · [React Native mobile](docs/MOBILE_GUIDE.md) · [Permissions and the guard](docs/PERMISSIONS_GUIDE.md) · [Framework review + plan for Opus 5.6 (2026-12)](docs/FRAMEWORK_REVIEW_2026-12.md) ([HTML](artifacts/FRAMEWORK_REVIEW_2026-12.html), [DOCX](artifacts/FRAMEWORK_REVIEW_2026-12.docx)) · [Graphify vs our index, measured](docs/evals/graphify/README.md) ([HTML](artifacts/GRAPHIFY_EVAL_2026-12.html), [DOCX](artifacts/GRAPHIFY_EVAL_2026-12.docx))
 
 ---
 
@@ -195,7 +195,7 @@ It refreshes the framework hooks in `.claude/hooks/` (never project-added ones; 
 and diffed unless `--force`), merges missing hook entries into `.claude/settings.json`, adds `agent_state/graph/` to
 `.gitignore` and builds the graph. Details: [docs/SDLC_GRAPH.md](docs/SDLC_GRAPH.md#install-and-update).
 
-The rule board specialists (`.claude/agents/rule_board/`, used by the `/rules-board*` commands for vertix security-rule reviews) are project-specific, so they are never installed globally. Add them to the project that needs them:
+The rule board (the `/rules-board*` and `/rules-plugin` commands in `.claude/commands-rule-board/` and their specialists in `.claude/agents/rule_board/`, for security-rule reviews) is project-specific, so it is never installed globally. Add it to a project that needs it:
 
 ```bash
 bash ~/development/startup-agents/install.sh --rule-board ~/development/vertix
@@ -254,6 +254,7 @@ The agents work with whatever you have. If something is missing, they'll ask.
 | `/startup:discuss` | **NEW** Pre-planning context gathering — surfaces assumptions (CONFIRMED/DEDUCED/HYPOTHESIZED), researches gray area decisions, identifies risks. Run before `/plan` |
 | `/startup:plan` | Creates TRDs, typed data contracts, component-level UI specs, and **goal-backward verification** per phase. Supports `--auto` |
 | `/startup:design` | UI/mobile design contract for a phase — wireframe pair per screen (`.wireframe.html` + `.wireframe.md`), component/API bindings, tokens, `TC-UI-*` — behind the BLOCKING `design_quality_reviewer` gate. Google Stitch designs every new or changed screen first (approved by the owner, or `design_quality_reviewer` under `/autonomous`); `--source=wireframe` is the text-only fallback. Runs after `/plan` |
+| `/startup:direct` | **Small, low-risk phases, the short way:** numbers the requirements, writes one page, one agent builds and tests, then a scripted test re-run and one combined review run together, then the gate. The gate reads the actual changes and refuses sign-in, customer data, payments, database, infrastructure and CI work. `/startup:autonomous` picks it when it fits |
 | `/startup:develop` | Implements phase end-to-end: audit → build checks → code → tests → review + acceptance (parallel) → gate. Supports `--auto`. Executed wave by wave through `/startup:develop-orchestrator` |
 | `/startup:develop-orchestrator` | The canonical `/develop` executor: the parent session spawns one named agent per wave step and verifies between waves. Supports `--auto` |
 | `/startup:autonomous` | Runs the full pipeline end-to-end — `/init` → `/map` → `/discuss` → `/plan` → `/design` → `/develop` for all phases, then `/accept`. One human checkpoint. Auto-researches all decisions. See [docs/AUTONOMOUS_GUIDE.md](docs/AUTONOMOUS_GUIDE.md) |
@@ -808,7 +809,7 @@ Generated file names carry the project suffix, but each generated agent's `name:
 
 ### Core agents (always available)
 
-These live in `~/.claude/agents/` after install. No project setup required. The repo ships **69 core agents** (`.claude/agents/core/`) and **10 generation templates** (`.claude/agents/templates/`); the tables below cover the main ones, and [.claude/agents/INVENTORY.md](.claude/agents/INVENTORY.md) is the complete index with inputs, outputs and effort levels.
+These live in `~/.claude/agents/` after install. No project setup required. The repo ships **71 core agents** (`.claude/agents/core/`) and **10 generation templates** (`.claude/agents/templates/`); the tables below cover the main ones, and [.claude/agents/INVENTORY.md](.claude/agents/INVENTORY.md) is the complete index with inputs, outputs and effort levels.
 
 #### Requirements & Planning
 
@@ -1063,7 +1064,7 @@ Providing your own seed data gives you deterministic acceptance tests from day o
 
 Every agent runs on Claude Opus 5.5 (`model: opus`); depth and cost are tuned per agent with `effort` rather than by switching to a smaller model. One model family also keeps the whole pipeline in one prompt-cache namespace.
 
-Counts cover the 69 core agents and 10 generation templates (79 files).
+Counts cover the 71 core agents and 10 generation templates (81 files).
 
 | Effort | Agents | Rationale |
 |------|--------|-----------|
@@ -1085,13 +1086,15 @@ That principle is about what an agent **needs for its task**. Context that every
 
 ### Measured: what a question costs
 
-Both measurements were taken on rera (a real project built with the framework) on 2026-10-01 with
+Both measurements were taken on bigapp (a real project built with the framework) on 2026-10-01 with
 `scripts/eval-question-tokens.py`. Each question ran in a fresh, read-only `claude -p` session, the two arms
 interleaved, and the answers were graded blind. The totals include cache reads, which dominate.
 
 | Change tested | Median tokens per question | Accuracy | Decision | Evidence |
 |---|---|---|---|---|
 | Interactive `sdlc-graph find`/`status` on, vs exploring with Grep/Read (21 questions × 2 arms × 2 runs) | 124,589 → 163,994 (**+31.6%**) | 0.96 → 0.99 | shipped **off** (the bar was −20%) | [docs/evals/graph-find/](docs/evals/graph-find/README.md) |
+| Code index (`consumers`/`impact`/`flow`) after the fix, vs plain search (12 code-structure questions × 2 arms × 3 runs) | 94,450 → 42,769; average change **−34%** | all answers complete in both | **on** for every session; no time saved in 16 feature builds | [docs/evals/code-index/](docs/evals/code-index/README.md), [HTML](artifacts/CODE_INDEX_EVAL_2026-12.html), [DOCX](artifacts/CODE_INDEX_EVAL_2026-12.docx) |
+| Full process, phase 1 of a calculator built three times: before the rework, after it, and with rules tested during planning (one build each; not a per-question test) | index misses 6.8% → 1.9% → 2.0% of input tokens | same 38 of 38 checks; 98 → 105 → 82 min; about $31 → $78 → $42.53 | rules tested during planning kept; waiting and refused commands fixed in the rules, not yet tried in a build | [docs/evals/process-efficiency/](docs/evals/process-efficiency/README.md), [HTML](artifacts/PROCESS_EFFICIENCY_2026-12.html), [DOCX](artifacts/PROCESS_EFFICIENCY_2026-12.docx) |
 | CLAUDE.md slimmed from 62 KB to 12.7 KB, runbooks moved verbatim to `docs/ops/*.md` with an index (28 questions, 38 runs per arm) | 120,830 → 67,346 (**−44%**); median cost $0.206 → $0.091 | 0.99 → 0.96 (3 partial vs 1, no wrong ones; the gap was one question, fixed by a one-line pointer and correct on 2 re-runs) | kept in that project | [docs/evals/claude-md-slim/](docs/evals/claude-md-slim/README.md) |
 
 Why: every API step re-reads the fixed context (CLAUDE.md, system prompt, tools), mostly as cache reads. The
@@ -1833,7 +1836,7 @@ If any check fails, the gate blocks and tells you exactly what to fix.
 ### Commands at a glance
 
 ```
-Pipeline (46 command files in total, including the rules-board family and aliases):
+Pipeline (39 command files in total, including aliases; the 8 rule board commands are added per project):
 /startup:product-workflows  Product workflow intelligence (docs + videos + APIs).
 /startup:research     Deep market & product research. Vendors, capabilities, moats.
 /startup:init         One-time project setup. Creates BRD + agents from requirements.

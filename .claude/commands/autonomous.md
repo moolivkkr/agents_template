@@ -210,6 +210,8 @@ Produces: `agent_state/codebase/` (tech-stack.md, architecture.md, quality.md, c
 
 ### Step 2a — Discuss Phase 1 (`/discuss --auto --phase=1`)
 
+If `/init` already ran `phase_assumptions_analyzer` for phase 1 (its Step 2b), use that result and start at `/discuss` Step 2.
+
 Surface assumptions and research decisions BEFORE planning:
 - `phase_assumptions_analyzer` reads BRD + codebase state → structured assumptions with evidence levels
 - `decision_researcher` investigates each MEDIUM/LOW confidence assumption (parallel, one per question)
@@ -236,7 +238,10 @@ Run `/plan` with auto scope assignment:
 
 ### Step 2c — UI Design Contract (UI / mobile phases) — AFTER /plan
 
-**Runs after `/plan`, never before.** `/design` hard-stops without `PHASE_PLAN.md` and
+**Already done inside `/plan`** (its Steps 3 and 4 run `/design` and the design gate with the other checks): when
+`DESIGN_REVIEW.md` exists for this phase's wireframes, record the checkpoint and go on.
+
+**Otherwise it runs after `/plan`, never before.** `/design` hard-stops without `PHASE_PLAN.md` and
 `specs/data-contracts.md`, and only `/plan` produces them. The old order (design, then plan)
 failed every UI phase with "run /plan first".
 

@@ -157,6 +157,41 @@ check("finished agents drop out of the default status", "no running subagents" i
 r = subprocess.run([sys.executable, HOOK, "status", "--all", "--json"], capture_output=True, text=True, cwd=d)
 check("status --all keeps finished agents", json.loads(r.stdout)[0]["state"] == "done")
 
+# 10b. the handback is never refused, long sleeps are, and untested code is flagged
+d = proj(); policy(d, {"defaults": {"calls_hard": 3, "repeat_hard": 99}})
+run(d, {"hook_event_name": "SubagentStart", "agent_id": "h1", "agent_type": "x"}); call(d, "h1", 6)
+check("over the cap an ordinary call is denied", denied(pre(d, "h1", cmd="ls -la")[1]))
+for t in ("SubagentHandback", "StructuredOutput"):
+    o = run(d, {"hook_event_name": "PreToolUse", "agent_id": "h1", "agent_type": "x", "tool_name": t, "tool_input": {}})[1]
+    check(f"{t} is allowed after the cap", not denied(o))
+d = proj()
+for cmd, want in (("sleep 300", True), ("sleep 5m && ls", True), ("while true; do sleep 600; done", True),
+                  ("sleep 30", False), ("echo sleep 900", False), ("until curl -s x; do sleep 5; done", False)):
+    check(f"foreground `{cmd}` {'denied' if want else 'allowed'}", denied(pre(d, "s1", cmd=cmd)[1]) == want)
+o = run(d, {"hook_event_name": "PreToolUse", "agent_id": "s1", "agent_type": "x", "tool_name": "Bash",
+            "tool_input": {"command": "sleep 900", "run_in_background": True}})[1]
+check("a background sleep is allowed", not denied(o))
+check("the main session may sleep", not denied(pre(d, None, cmd="sleep 900")[1]))
+policy(d, {"defaults": {"max_sleep": 0}})
+check("max_sleep 0 switches the limit off", not denied(pre(d, "s2", cmd="sleep 900")[1]))
+d = proj()
+def ev(aid, tool, ti, resp=""):
+    b = {"agent_id": aid, "agent_type": "x", "tool_name": tool, "tool_input": ti}
+    run(d, {"hook_event_name": "PreToolUse", **b}); run(d, {"hook_event_name": "PostToolUse", "tool_response": {"stdout": resp}, **b})
+def flag(aid):
+    run(d, {"hook_event_name": "SubagentStop", "agent_id": aid})
+    r = subprocess.run([sys.executable, HOOK, "status", "--all", "--json"], capture_output=True, text=True, cwd=d)
+    return next(x["flag"] for x in json.loads(r.stdout) if x["agent_id"] == aid)
+go, md = {"file_path": os.path.join(d, "a.go")}, {"file_path": os.path.join(d, "docs/a.md")}
+ev("u1", "Edit", go); check("code edited, nothing run → UNTESTED", flag("u1") == "UNTESTED")
+ev("u2", "Edit", go); ev("u2", "Bash", {"command": "go test ./..."}, "ok"); check("a passing test clears it", flag("u2") == "ok")
+ev("u3", "Edit", go); ev("u3", "Bash", {"command": "go test ./..."}, "ok"); ev("u3", "Edit", go)
+check("an edit after the test → UNTESTED again", flag("u3") == "UNTESTED")
+ev("u4", "Edit", md); check("a doc edit is not code", flag("u4") == "ok")
+ev("u5", "Edit", go); ev("u5", "Bash", {"command": "go test ./... | tail -5"}, "--- FAIL: TestX\nFAIL")
+check("a pipe can't hide a failing test", flag("u5") == "UNTESTED")
+ev("u6", "Edit", go); ev("u6", "Bash", {"command": "go test ./... | tail -5"}, "ok  pkg 0.1s"); check("a piped pass counts", flag("u6") == "ok")
+
 # 11. settings wiring
 s = json.load(open(os.path.join(REPO, ".claude/settings.json")))
 def wired(ev):

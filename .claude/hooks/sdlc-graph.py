@@ -27,6 +27,9 @@ Usage: sdlc-graph.py [--root DIR] [--graph-dir DIR] [--json] [--max-tokens N] [-
                                          Test roles get their tier's rows; developers, verifiers, auditors and
                                          spec_impl_reconciler get a role profile (PROFILE_ROLES): the spec
                                          sections their job needs + every skipped span, and role inventories
+  brief --agents A,B --phase N           writes one file per agent (agent_state/graph/briefs/phase-N/<agent>.md) with the TEXT it
+                                         needs: facts, decisions, this phase's requirements, its spec sections,
+                                         its work list or changes. Run it just before you start the agents
   diff-context [--base SHA] [--phase N]  changed symbols (spans) since SHA (default: the phase's base_sha),
                                          and the endpoints, tables, TCs, FRs and spec sections they touch
   impact <file|symbol>                   reverse closure: callers/importers → endpoints → screens →
@@ -44,6 +47,8 @@ Usage: sdlc-graph.py [--root DIR] [--graph-dir DIR] [--json] [--max-tokens N] [-
   gate --phase N [--summary] [--tc-only] [--results F ...] [--diff-base SHA] [--out F]
                                          the deterministic TC gate (a superset of tc-inventory.py, see
                                          below) + roster/execution/evidence summary. Exit 0 = PASS, 1 = FAIL.
+  flow <symbol | "METHOD /path">         downward: route → handler → calls → tables read/written, each file:start-end; an
+                                         interface call continues in its implementations
   repomap [--focus PATH,...]             deterministic personalized PageRank over import/call edges
   warnings [--phase N]                   D-002 alignment tracker: per phase, the warn-mode findings (by check)
                                          that would block under strict, and ready_for_strict
@@ -51,9 +56,9 @@ Usage: sdlc-graph.py [--root DIR] [--graph-dir DIR] [--json] [--max-tokens N] [-
                                          show / set agent_state/config/gate-policy.json (which of the four
                                          stricter checks below block; the rest warn)
 
-INTERACTIVE (the main session's questions; OFF by default — measured, see docs/evals/graph-find/; turn on with
-agent_state/config/graph-policy.json {"interactive": true} or env SDLC_GRAPH_INTERACTIVE=1; disabled → one line on
-stdout, exit 5; pipeline commands above are never affected):
+SEARCH AND STATUS (`find` is on, `status` is off by default — see docs/evals/graph-find/; switch both with
+agent_state/config/graph-policy.json {"interactive": true|false} or env SDLC_GRAPH_INTERACTIVE=1|0; disabled → one line on
+stdout, exit 5; pipeline commands above are never affected). `find "a; b; c"` runs several searches at once:
   find <question...>   (alias ask)       IDs in the question resolved exactly first (FR/NFR/OBJ, TC, D-NNN/D35,
                                          F-NNN, AD/ADR-N, "METHOD /path", file, `symbol`, table, "phase N"), then
                                          FTS5 bm25 hits over spec/BRD/ledger/doc sections, reports, manifests, code
@@ -92,11 +97,13 @@ a phase whose only rows are ranges (BLOCKED), and an unreadable policy file or u
 
 Code layer = rung 1 (regex per stack: Go, TS/JS, Python, Java/Kotlin, Rust; routes for gin/echo/chi/
 net-http/express/Nest/Next/FastAPI/Flask/Django/Spring/axum/actix). Symbols are qualified by receiver/class
-where the regex can see it; calls resolve by NAME (confidence "name"), so same-named methods can conflate.
+where the regex can see it. Go, Python and TS/JS call sites are resolved at query time through imports, declared
+types, struct/class fields, return types and interface method sets; a method call whose receiver type the text does
+not show is reported apart (possible_callers), never mixed in. Java, Kotlin and Rust calls still match by name.
 Rung 2 plugs in through CODE_EXTRACTORS (go list + gopls, the TypeScript compiler API, Python ast,
 tree-sitter): same node/edge schema, higher confidence.
 """
-import argparse, datetime, fcntl, hashlib, importlib.util, json, os, re, sqlite3, subprocess, sys, time
+import argparse, bisect, datetime, fcntl, hashlib, importlib.util, json, os, re, sqlite3, subprocess, sys, time
 
 sys.dont_write_bytecode = True          # importing tc-inventory.py must not leave __pycache__ in .claude/hooks
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -884,9 +891,9 @@ def defs_go(lines):
             out.append((i, f"{m.group(1)}.{m.group(2)}" if m.group(1) else m.group(2), m.group(2),
                         "method" if m.group(1) else "func", brace_end(lines, i)))
             continue
-        m = re.match(r"^type\s+(\w+)\s+(struct|interface)\b", l)
+        m = re.match(r"^type\s+(\w+)(?:\[[^\]]*\])?\s+(?:(struct|interface)\b|=?\s*[\w*\[(])", l)
         if m:
-            out.append((i, m.group(1), m.group(1), m.group(2), brace_end(lines, i)))
+            out.append((i, m.group(1), m.group(1), m.group(2) or "type", brace_end(lines, i) if m.group(2) else i))
     return out
 
 
@@ -980,8 +987,17 @@ def routes_of(lang, rel, text, lines):
         prefix = {}
         for m in (re.finditer(r"(?m)^\s*(\w+)\s*:?=\s*(\w+)\.Group\(\s*\"([^\"]*)\"", text) if ".Group(" in text else ()):
             prefix[m.group(1)] = prefix.get(m.group(2), "") + m.group(3)
-        for m in re.finditer(r"(\w+)\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete)\(\s*\"([^\"]+)\"\s*,\s*(?:[\w.]+\s*,\s*)*?&?([\w.]+?)(?:\(\))?\s*\)", text):
-            out.append((m.group(2).upper(), prefix.get(m.group(1), "") + m.group(3), m.group(4).split(".")[-1], tci.line_of(text, m.start())))
+        nest = []                                    # chi: r.Route("/certificates", func(r chi.Router) { … }) prefixes its block
+        if ".Route(" in text:
+            t = blank("go", text)
+            for m in re.finditer(r"\.Route\(\s*\"([^\"]*)\"\s*,\s*func\s*\(", text):
+                b = t.find("{", m.end())
+                if b > 0:
+                    nest.append((b, close_at(t, b, 2000000), m.group(1)))
+        under = lambda pos: "".join(p for a, b, p in nest if a < pos < b)
+        for m in re.finditer(r"(?:(\w+)|\))\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete)\(\s*\"([^\"]+)\"\s*,\s*(?:[\w.]+\s*,\s*)*?&?([\w.]+?)(?:\(\))?\s*\)", text):
+            out.append((m.group(2).upper(), (under(m.start()) + prefix.get(m.group(1), "") + m.group(3)).replace("//", "/"), m.group(4).split(".")[-1],
+                        tci.line_of(text, m.start(2))))
         for m in re.finditer(r"HandleFunc\(\s*\"(?:(GET|POST|PUT|PATCH|DELETE)\s+)?([^\"]+)\"\s*,\s*([\w.]+)\)(?:\s*\.Methods\(\s*\"(\w+)\")?", text):
             out.append(((m.group(1) or m.group(4) or "GET").upper(), m.group(2), m.group(3).split(".")[-1], tci.line_of(text, m.start())))
     elif lang in ("ts", "js"):
@@ -1052,19 +1068,515 @@ def client_calls(lang, text):
     return [(me, p, ln) for me, p, ln in out if p.startswith("/") or p.startswith("${")]
 
 
-def imports_of(lang, text):
+# ── call facts: every call site with an access path for its receiver ──
+# A path says how the receiver is reached: `(T)` a value of type T, `pkg.New()` what New returns, `(T).repo` a field,
+# `x[]` an element; "" a bare call; "?" a receiver whose type the file does not show. Resolved at query time.
+BLANK_RE = {
+    "go": re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|`[^`]*`|'(?:\\.|[^'\\\n])+'", re.S),
+    "ts": re.compile(r"(?<!:)//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.S),
+    "py": re.compile(r"#[^\n]*|[A-Za-z]{0,2}\"\"\".*?\"\"\"|[A-Za-z]{0,2}'''.*?'''|[A-Za-z]{0,2}\"(?:\\.|[^\"\\\n])*\"|[A-Za-z]{0,2}'(?:\\.|[^'\\\n])*'", re.S),
+}
+CALL_RE = re.compile(r"(?<![\w$@])((?:[A-Za-z_$][\w$]*[?!]?\.)*)([A-Za-z_$][\w$]*)(?:\[[\w.,*\[\] ]*\]|<[\w.,\[\]| ]*>)?(?:\?\.)?\(")
+REF_RE = re.compile(r"(?:[(,\[{:=]|\breturn)[ \t\n]*((?:[A-Za-z_]\w*\.)*)([A-Za-z_]\w*)[ \t]*(?=[,)\]}\n;])")
+JSX_RE = re.compile(r"(?<![\w$)\]])<((?:[A-Za-z_]\w*\.)*)([A-Z]\w*)(?=[\s/>])")
+DECO_RE = re.compile(r"(?m)^[ \t]*@((?:\w+\.)*)(\w+)[ \t]*$")
+IDENT_RE = re.compile(r"[A-Za-z_$][\w$]*")
+PATH_MAX = 160
+STD_ROOTS = {"go": set("bufio bytes compress container context crypto database encoding errors flag fmt hash html io log maps math mime net os "
+                       "path reflect regexp runtime slices sort strconv strings sync syscall testing text time unicode unsafe".split()),
+             "py": set("os re sys json time datetime logging typing pathlib collections itertools functools math random subprocess".split())}
+
+
+def blank(lang, text):
+    """Comments and string contents become spaces, offsets and lines kept (f-strings and template literals hold calls: kept)."""
+    rx = BLANK_RE.get("ts" if lang == "js" else lang, BLANK_RE["go"])
+
+    def sub(m):
+        s = m.group(0)
+        if lang == "py" and s[0] in "fFrRbB" and "f" in s[:2].lower() and s[0] not in "\"'":
+            return s
+        return re.sub(r"[^\n]", " ", s) if s[0] in "#/" else re.sub(r"[^\n\"'`]", " ", s)
+    return rx.sub(sub, text)
+
+
+def close_at(t, i, limit=20000):
+    """Offset just past the bracket that closes the one at t[i] (or len when unbalanced)."""
+    depth = 0
+    for j in range(i, min(len(t), i + limit)):
+        c = t[j]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+    return min(len(t), i + limit)
+
+
+def open_before(t, i, limit=4000):
+    """Offset of the bracket opened for the one closing at t[i]."""
+    depth = 0
+    for j in range(i, max(-1, i - limit), -1):
+        c = t[j]
+        if c in ")]}":
+            depth += 1
+        elif c in "([{":
+            depth -= 1
+            if depth == 0:
+                return j
+    return -1
+
+
+def split_top(s, sep=","):
+    out, depth, cur = [], 0, []
+    for c in s:
+        if c in "([{<":
+            depth += 1
+        elif c in ")]}>":
+            depth -= 1
+        if c == sep and depth <= 0:
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(c)
+    out.append("".join(cur))
+    return [x.strip() for x in out if x.strip()]
+
+
+def path_at(lang, t, i):
+    """(access path of the expression starting at t[i], end offset); "?" when it is more than one primary expression."""
+    n = len(t)
+    while i < n and t[i] in " \t":
+        i += 1
+    m = re.compile(r"(?:await|yield)\s+").match(t, i)
+    if m:
+        i = m.end()
     if lang == "go":
-        blocks = [a or b for a, b in re.findall(r'(?m)^import\s*(?:\(([^)]*)\)|("[^"]+"))', text)]
-        return sorted({m.group(1) for m in re.finditer(r'"([^"]+)"', " ".join(blocks))})
+        m = re.compile(r"new\(([^()\n]+)\)|make\(([^,()\n]+)").match(t, i)
+        if m:
+            return f"({(m.group(1) or m.group(2)).strip()})", m.end()
+        m = re.compile(r"&?((?:\[\w*\]|map\[[^\]]*\])*\*?[A-Za-z_][\w.]*(?:\[[\w.,* ]*\])?)\{").match(t, i)
+        if m:
+            return f"({m.group(1)})", m.end()
+    if lang in ("ts", "js"):
+        m = re.compile(r"new\s+([\w$.]+)").match(t, i)
+        if m:
+            j = m.end()
+            if j < n and t[j] == "<":
+                j = t.find(">", j) + 1 or j
+            j = close_at(t, j) if j < n and t[j] == "(" else j
+            return (f"({m.group(1)})" if t[j:j + 1] != "." else "?"), j
+    m = IDENT_RE.match(t, i)
+    if not m or m.group(0) in KEYWORDS and m.group(0) not in ("self", "this", "super"):
+        return "?", i
+    path, j = m.group(0), m.end()
+    while j < n:
+        c = t[j]
+        if c == "(":
+            j, path = close_at(t, j), path + "()"
+        elif c == "[":
+            j, path = close_at(t, j), path + "[]"
+        elif c in "?!" and t[j + 1:j + 2] == ".":
+            j += 1
+        elif c == ".":
+            if t[j + 1:j + 2] == "(":                  # Go type assertion
+                e = close_at(t, j + 1)
+                j, path = e, f"({t[j + 2:e - 1].strip()})" if lang == "go" else "?"
+                continue
+            m = IDENT_RE.match(t, j + 1)
+            if not m:
+                return "?", j
+            j, path = m.end(), path + "." + m.group(0)
+        else:
+            break
+    rest = re.compile(r"[ \t]*").match(t, j).end()
+    if lang in ("ts", "js"):
+        m = re.compile(r"[ \t]+as[ \t]+(?!const\b)([\w$.\[\]]+)").match(t, j)
+        if m:
+            return f"({m.group(1)})", m.end()
+    if rest < n and t[rest] not in "\n\r;,{}):]":
+        return "?", j
+    return (path if len(path) <= PATH_MAX else "?"), j
+
+
+def params_of(lang, s):
+    """[(name, type or None)] of a parameter list's inside."""
+    parts, out = split_top(s), []
+    if lang == "go":
+        named = [re.match(r"^(\w+)\s+(\S.*)$", p, re.S) for p in parts]
+        if not any(m and m.group(1) not in ("chan", "func", "map", "interface", "struct") for m in named):
+            return [(None, p) for p in parts]
+        typ = None
+        for p, m in zip(reversed(parts), reversed(named)):
+            if m:
+                typ = m.group(2).strip()
+                out.append((m.group(1), typ))
+            else:
+                out.append((p, typ))
+        return out[::-1]
+    for p in parts:
+        p = re.sub(r"^(?:@\w+(?:\([^)]*\))?\s*)?(?:(?:public|private|protected|readonly|override)\s+)*", "", p).lstrip("*. ")
+        m = re.match(r"^([\w$]+)\s*\??\s*(?::\s*(.+?))?\s*(?:=(?!>).*)?$", p, re.S)
+        if m:
+            out.append((m.group(1), re.sub(r"\s+", " ", m.group(2)) if m.group(2) else None))
+    return out
+
+
+def go_sig(params, rets):
+    norm = lambda ts: ",".join(re.sub(r"\b\w+\.(?=\w)", "", re.sub(r"\s+", "", t or "")) for _n, t in ts)
+    return norm(params) + ">" + norm(rets)
+
+
+def signature(lang, t, i):
+    """(params, first return type or None, Go signature) of the function whose name ends at t[i]."""
+    p = t.find("(", i)
+    if p < 0 or p - i > 200:
+        return [], None, None
+    e = close_at(t, p)
+    params = params_of(lang, t[p + 1:e - 1])
+    if lang == "go":
+        m = re.compile(r"[ \t]*").match(t, e)
+        k = m.end()
+        if t[k:k + 1] == "(":
+            rets = params_of("go", t[k + 1:close_at(t, k) - 1])
+        else:
+            m = re.compile(r"((?:func\([^)]*\)|interface\{\}|struct\{\}|[^{\n])*)").match(t, k)
+            rets = [(None, m.group(1).strip())] if m.group(1).strip() else []
+        return params, (rets[0][1] if rets else None), go_sig(params, rets)
+    m = re.compile(r"\s*->\s*([^:\n]+(?:\[[^\]]*\])?)\s*:" if lang == "py" else r"\s*:\s*([^{=;\n]+?)\s*(?:\{|=>|;|\n)").match(t, e)
+    return params, (m.group(1).strip() if m else None), None
+
+
+ASSIGN_RE = {
+    "go": re.compile(r"(?m)(?:^|[;{(]|\bif|\bfor|\bswitch|\bvar)[ \t]*([A-Za-z_]\w*)((?:[ \t]*,[ \t]*\w+)*)[ \t]*(?::=|=(?!=))[ \t]*(?=(range\b)?)"),
+    "py": re.compile(r"(?m)^[ \t]*((?:self\.)?[A-Za-z_]\w*)((?:[ \t]*,[ \t]*\w+)*)[ \t]*(?::[ \t]*([^=\n]+?)[ \t]*)?=(?!=)[ \t]*"),
+    "ts": re.compile(r"(?m)(?:\b(?:const|let|var)[ \t]+|^[ \t]*(?=this\.))((?:this\.)?[A-Za-z_$][\w$]*)()[ \t]*(?::[ \t]*([^=;\n]+?)[ \t]*)?=(?![=>])[ \t]*\n?[ \t]*"),
+}
+
+
+def field_types(lang, body):
+    """Fields and embedded/base types from a struct, interface or class body (text inside the braces)."""
+    fields, embeds, methods = {}, [], {}
+    depth = 0
+    for off, l in enumerate(body.split("\n")):
+        s = l.strip()
+        if depth == 0 and s:
+            m = re.match(r"^([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\(", s)
+            if lang == "go" and m:
+                e = close_at(s, m.end() - 1)
+                ps, _r, sig = signature("go", s, len(m.group(1)))
+                methods[m.group(1)] = [off, sig if e <= len(s) and s.count("(") == s.count(")") else None, _r]
+            elif lang == "go":
+                m = re.match(r"^([A-Za-z_]\w*(?:\s*,\s*\w+)*)\s+([^`\"/]+)", s)
+                if m:
+                    for n in re.split(r"\s*,\s*", m.group(1)):
+                        fields[n] = f"({m.group(2).strip()})"
+                elif re.match(r"^\*?[\w.]+(?:\[[^\]]*\])?\s*(?:$|[`\"/])", s):
+                    embeds.append(re.match(r"^\*?([\w.]+)", s).group(1))
+            else:
+                m = re.match(r"^(?:(?:public|private|protected|readonly|static|declare)\s+)*([\w$]+)\s*[?!]?\s*:\s*([^=;,(]+?)\s*[;,=]?\s*(?:$|=)", s)
+                if m:
+                    fields[m.group(1)] = f"({m.group(2)})"
+                else:
+                    m = re.match(r"^(?:(?:public|private|protected|readonly|static)\s+)*([\w$]+)\s*=\s*(?=new\b)", s)
+                    if m:
+                        fields[m.group(1)] = path_at("ts", s, m.end())[0]
+        depth += sum(l.count(c) for c in "{([") - sum(l.count(c) for c in "})]")
+        depth = max(depth, 0)
+    return fields, embeds, methods
+
+
+def aliases_of(lang, rel, text):
+    """({local name: import target}, [star targets]). Go: the import path; Python: `a.b` or `a.b:name`; TS: `spec:name`."""
+    al, star = {}, []
+    if lang == "go":
+        for b in re.findall(r'(?ms)^import\s*(?:\((.*?)^\s*\)|((?:[\w.]+\s+)?"[^"\n]+"))', text):
+            for m in re.finditer(r'(?m)^\s*(?:([\w.]+)\s+)?"([^"\n]+)"', b[0] or b[1]):
+                if m.group(1) == ".":
+                    star.append(m.group(2))
+                elif m.group(1) != "_":
+                    seg = [x for x in m.group(2).split("/") if not re.fullmatch(r"v\d+", x)] or [m.group(2)]
+                    al[m.group(1) or re.sub(r"\.v\d+$", "", seg[-1])] = m.group(2)
+    elif lang == "py":
+        pkg = rel.split("/")[:-1]
+        for m in re.finditer(r"(?m)^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\n;#]+))", text):
+            base = m.group(2)
+            if m.group(1):
+                up = pkg[:len(pkg) - (len(m.group(1)) - 1)]
+                base = "/" + ".".join(up + ([base] if base else []))      # "/": rooted at the repo, not on a search path
+            for it in re.sub(r"#[^\n]*", "", m.group(3) or m.group(4)).replace("\\", " ").split(","):
+                w = it.split()
+                if not w:
+                    continue
+                if w[0] == "*":
+                    star.append(base)
+                else:
+                    al[w[2] if len(w) == 3 and w[1] == "as" else w[0]] = f"{base}:{w[0]}"
+        for m in re.finditer(r"(?m)^[ \t]*import[ \t]+([^\n;#(]+)", text):
+            for it in m.group(1).split(","):
+                w = it.split()
+                if len(w) == 3 and w[1] == "as":
+                    al[w[2]] = w[0]
+                elif w and re.fullmatch(r"[\w.]+", w[0]):
+                    al.setdefault(w[0].split(".")[0], w[0].split(".")[0])
+    elif lang in ("ts", "js"):
+        for m in re.finditer(r"\b(import|export)\s+(?:type\s+)?([\w$*{][^'\"`;=()]*?)\s*from\s*['\"]([^'\"]+)['\"]", text):
+            spec, body = m.group(3), m.group(2)
+            br = re.search(r"\{([^}]*)\}", body)
+            for it in (br.group(1).split(",") if br else []):
+                w = re.sub(r"^\s*type\s+", "", it).split()
+                if w:
+                    al[w[2] if len(w) == 3 else w[0]] = f"{spec}:{w[0]}"
+            head = re.sub(r"\{[^}]*\}", "", body)
+            ns = re.search(r"\*\s+as\s+([\w$]+)", head)
+            if ns:
+                al[ns.group(1)] = f"{spec}:*"
+            elif "*" in head:
+                star.append(spec)
+            d = re.match(r"\s*([A-Za-z_$][\w$]*)", head)
+            if d and m.group(1) == "import":
+                al[d.group(1)] = f"{spec}:default"
+        for m in re.finditer(r"\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:React\.)?lazy\(\s*\(\)\s*=>\s*import\(\s*['\"]([^'\"]+)['\"]\s*\)(?:\s*\.then\([^)]*\)?\s*=>\s*\(\{\s*default:\s*\w+\.(\w+))?", text):
+            al[m.group(1)] = f"{m.group(2)}:{m.group(3) or 'default'}"
+        for m in re.finditer(r"\b(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*(?:await\s+)?(?:require|import)\(\s*['\"]([^'\"]+)['\"]\s*\)", text):
+            if m.group(1)[0] == "{":
+                for it in m.group(1)[1:-1].split(","):
+                    w = re.split(r"\s*:\s*", it.strip())
+                    if w[0]:
+                        al[w[-1]] = f"{m.group(2)}:{w[0]}"
+            else:
+                al[m.group(1)] = f"{m.group(2)}:*"
+    return al, star
+
+
+def call_facts(lang, rel, text, defs):
+    """(aliases, stars, {def index: attrs}, file variables, [(owner index or None, rel, callee, path, line)])."""
+    t = blank(lang, text)
+    starts = [0]
+    for m in re.finditer("\n", t):
+        starts.append(m.end())
+    line_of = lambda pos: bisect.bisect_right(starts, pos)
+    tl = "ts" if lang == "js" else lang
+    al, star = aliases_of(lang, rel, text)
+    types = ("struct", "interface", "type")
+    own = [None] * (len(starts) + 2)
+    order = sorted(range(len(defs)), key=lambda k: (defs[k][0], -defs[k][4]))
+    parent = {}
+    for k in order:
+        i, _q, _s, kind, end = defs[k]
+        parent[k] = own[i] if i < len(own) else None
+        for j in range(i, min(end, len(own) - 1) + 1):
+            own[j] = k
+    attrs, env, gvars = {}, {None: {}}, {}
+    skip = {(d[0], d[2]) for d in defs}
+    cls_of = lambda k: defs[k][1].rsplit(".", 1)[0] if k is not None and "." in defs[k][1] else None
+    by_name = {d[1]: k for k, d in enumerate(defs)}
+    ev = []                                        # (offset, 0 assign | 1 use, …) in text order
+    for k in order:
+        i, qual, simple, kind, end = defs[k]
+        a, b = starts[i - 1], (starts[end] if end < len(starts) else len(t))
+        env[k] = {}
+        if kind in types or kind == "class":
+            br = t.find("{", a, b)
+            if tl == "py":
+                m = re.compile(r"\s*class\s+\w+\s*(?:\[[^\]]*\])?\s*\(").match(t, a)
+                bases = [x for x in split_top(t[m.end():close_at(t, m.end() - 1) - 1]) if "=" not in x] if m else []
+                attrs[k] = {"embeds": [re.sub(r"\[.*", "", x, flags=re.S) for x in bases], "fields": {}}
+                for m in re.finditer(r"(?m)^[ \t]+(\w+)[ \t]*:[ \t]*([^=\n]+)", t[a:b]):
+                    if own[line_of(a + m.start(1))] == k:
+                        attrs[k]["fields"][m.group(1)] = f"({m.group(2).strip()})"
+            elif br >= 0:
+                f, e, ms = field_types(tl, t[br + 1:close_at(t, br, 400000) - 1])
+                if tl == "ts":
+                    head = t[a:br]
+                    e = re.findall(r"(?:extends|implements|,)\s+([\w$.]+)", head)
+                    m = re.search(r"\bconstructor\s*\(", t[br:b])
+                    if m:
+                        inside = t[br + m.end():close_at(t, br + m.end() - 1) - 1]
+                        for p in split_top(inside):
+                            if re.match(r"^(?:@\w+(?:\([^)]*\))?\s*)?(?:public|private|protected|readonly)\b", p):
+                                for n, ty in params_of("ts", p):
+                                    if ty:
+                                        f[n] = f"({ty})"
+                base_line = line_of(br + 1)
+                attrs[k] = {"fields": f, "embeds": e, "methods": {n: [base_line + v[0]] + v[1:] for n, v in ms.items()}}
+            elif tl == "go":
+                m = re.match(r"type\s+\w+\s*=?\s*(.+)", t[a:b])
+                attrs[k] = {"under": m.group(1).strip()} if m else {}
+            continue
+        m = re.compile(r"\b%s\b" % re.escape(simple)).search(t, a)
+        if tl == "go":
+            r = re.compile(r"func\s*\(\s*(\w+)\s+([^)]*)\)\s*(\w+)").match(t, a)
+            if r:
+                env[k][r.group(1)] = f"({r.group(2).strip()})"
+                m = re.compile(r"\w+").match(t, r.start(3))
+        ps, ret, sig = signature(tl, t, m.end()) if m else ([], None, None)
+        attrs[k] = {"ret": f"({ret})" if ret and ret not in ("None", "void") else None, "sig": sig if kind == "method" else None}
+        for n, ty in ps:
+            if n:
+                env[k][n] = f"({ty})" if ty else "?"
+        c = cls_of(k)
+        if c and tl == "py" and ps and ps[0][0] in ("self", "cls"):
+            env[k][ps[0][0]] = f"({c})"
+        if c and tl == "ts":
+            env[k]["this"] = f"({c})"
+    for m in ASSIGN_RE.get(tl, ASSIGN_RE["go"]).finditer(t):
+        ty = m.group(3)
+        ev.append((m.end(), 0, m.group(1), m.group(2), ty, m.start(1)))
+    if tl == "go":
+        for m in re.finditer(r"(?m)(?:^|\bvar)[ \t]*(?<=var )([A-Za-z_]\w*)[ \t]+([\w.*\[\]]+)[ \t]*$", t):
+            ev.append((m.end(), 0, m.group(1), "", "=" + m.group(2), m.start(1)))
+        for m in re.finditer(r"\bfunc\s*\(", t):
+            for n, ty in params_of("go", t[m.end():close_at(t, m.end() - 1) - 1]):
+                if n and ty and t[starts[line_of(m.start()) - 1]:m.start()].strip():
+                    ev.append((m.end(), 0, n, "", "=" + ty, m.start()))
+    if tl == "py":
+        for m in re.finditer(r"\bwith\s+([^\n]+?)\s+as\s+(\w+)", t):
+            ev.append((m.start(1), 0, m.group(2), "", None, m.start(1)))
+        for m in re.finditer(r"\bfor\s+(\w+)((?:\s*,\s*\w+)*)\s+in\s+", t):
+            ev.append((m.end(), 0, m.group(1), m.group(2), "[]", m.start(1)))
+    if tl == "ts":
+        for m in re.finditer(r"\b(?:const|let|var)\s+\{([^{}]*)\}\s*=\s*", t):
+            for it in m.group(1).split(","):
+                w = re.split(r"\s*:\s*", re.sub(r"=.*", "", it).strip())
+                if w[0] and w[0][0] != ".":
+                    ev.append((m.end(), 0, w[-1], "", "." + w[0], m.start(1)))
+    for m in CALL_RE.finditer(t):
+        ev.append((m.start(2), 1, m, "calls"))
+    if rel.endswith((".tsx", ".jsx", ".js")):
+        for m in JSX_RE.finditer(t):
+            ev.append((m.start(2), 1, m, "calls"))
+    imp = [m.span() for m in re.finditer(r"(?m)^[ \t]*(?:from[ \t]+[\w.]+[ \t]+)?import\b[ \t]*(?:\([^)]*\)|[^\n]*)" if tl == "py" else
+                                         r"(?m)^[ \t]*(?:import|export)\b[^;'\"()=]*?\bfrom\b", t)] if tl in ("py", "ts") else []
+    ends = [b for _a, b in imp]
+    for rx in ((REF_RE, DECO_RE) if tl == "py" else (REF_RE,)):
+        for m in rx.finditer(t):
+            j = bisect.bisect_right(ends, m.start(2))
+            if j == len(imp) or m.start(2) < imp[j][0]:          # naming it in an import is not using it
+                ev.append((m.start(2), 1, m, "refs"))
+    ev.sort(key=lambda x: (x[0], x[1]))
+
+    def look(k, name):
+        while True:
+            if name in env.get(k, ()):
+                return env[k][name]
+            if k is None:
+                return None
+            k = parent[k]
+
+    def subst(k, path):
+        if path == "?" or path.startswith("("):
+            return path
+        root = re.match(r"[\w$]*", path).group(0)
+        v = look(k, root)
+        if v is None:
+            return path
+        p = v + path[len(root):] if v != "?" else "?"
+        return p if len(p) <= PATH_MAX else "?"
+
+    out = []
+    for e in ev:
+        ln = line_of(e[5] if e[1] == 0 else e[0])
+        k = own[ln] if ln < len(own) else None
+        if e[1] == 0:
+            pos, _z, name, more, ty, _s = e
+            if ty and ty.startswith("=") or tl != "go" and ty and ty not in ("[]",) and not ty.startswith("."):
+                p = f"({ty.lstrip('=').strip()})"
+            else:
+                p = subst(k, path_at(tl, t, pos + (len("range") if ty == "range" else 0))[0])
+                if p != "?" and ty in ("range", "[]"):
+                    p += "[]"
+                elif p != "?" and ty and ty.startswith("."):
+                    p += ty
+            if name.startswith(("self.", "this.")):
+                c = by_name.get(cls_of(k)) if k is not None else None
+                if c is not None and p != "?":
+                    attrs.setdefault(c, {}).setdefault("fields", {}).setdefault(name.split(".", 1)[1], p)
+                continue
+            if ty == "range" or (ty == "[]" and more and tl == "py"):      # `for i, v := range xs`: v is the element
+                names = [x.strip() for x in more.split(",") if x.strip()]
+                env[k][name] = "?"
+                for n in names:
+                    env[k][n] = p if ty == "range" else "?"
+                continue
+            if k is not None and defs[k][3] == "class":
+                if p != "?":
+                    attrs[k]["fields"].setdefault(name, p)
+                continue
+            if k is not None and defs[k][3] in types:
+                continue
+            for n in [x.strip() for x in more.split(",") if x.strip()]:
+                if n != "_":
+                    env[k][n] = "?"
+            if tl == "py" and more:
+                p = "?"
+            if p == "?" and env[k].get(name, "?") != "?":
+                continue                                # `x = nil`, `x = a or b`: the known type stands
+            if k is None and name in al:
+                continue                                # `const Page = lazy(() => import(…))`: an import, not a variable
+            if k is None:
+                gvars[name] = p
+            elif name != "_" and not (defs[k][0] == ln and defs[k][2] == name):
+                env[k][name] = p
+            continue
+        m, kind = e[2], e[3]
+        chain, callee = re.sub(r"[?!]", "", m.group(1)).rstrip("."), m.group(2)
+        if callee in KEYWORDS and (not chain or callee == "append") or len(callee) < 2 or (ln, callee) in skip and kind == "calls" and not chain:
+            continue
+        if (ln, callee) in skip and tl == "go" and t[starts[ln - 1]:starts[ln - 1] + 5] == "func ":
+            continue
+        if k is not None and defs[k][3] in types:
+            continue
+        j = m.start(1) - 1
+        while j >= 0 and t[j] in " \t\n":
+            j -= 1
+        if kind == "calls" and j >= 0 and t[j] == "." and t[max(0, j - 2):j] != "..":
+            while j >= 0 and t[j] in " \t\n.?!":
+                j -= 1
+            p = "?"
+            if j >= 0 and t[j] in ")]":                 # New(x).Do(…), xs[i].Do(…)
+                b = open_before(t, j)
+                r = re.search(r"(?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*$", t[max(0, b - 200):b]) if b > 0 else None
+                if r and t[max(0, b - 200) + r.start() - 1] != ".":
+                    p = subst(k, r.group(0) + ("()" if t[j] == ")" else "[]"))
+                    p = p + ("." + chain if chain else "") if p != "?" else p
+            chain = p
+        elif chain:
+            chain = subst(k, chain)
+        else:
+            v = look(k, callee)
+            if v is not None:                           # a local variable, not the function of that name
+                continue
+            if kind == "refs" and callee not in al and tl != "go" and callee not in {d[2] for d in defs}:
+                continue
+            orig = al.get(callee, "").rpartition(":")[2] if tl in ("py", "ts") else ""
+            if orig and orig not in ("*", "default", callee):
+                out.append((k, kind, orig, "=" + callee, ln))
+                continue
+        if chain.startswith("?"):
+            chain = "?"
+        r = re.match(r"\(?[*&]*([A-Za-z_]\w*)\.", chain) or re.match(r"([A-Za-z_]\w*)$", chain)
+        if r and re.split(r"[/.:]", al.get(r.group(1), ""))[0] in STD_ROOTS.get(tl, ()):
+            continue                                    # a standard-library call: nothing in the repo to reach
+        if kind == "refs" and chain == "?":
+            continue
+        out.append((k, kind, callee, chain if len(chain) <= PATH_MAX else "?", ln))
+    return al, star, attrs, gvars, out
+
+
+def imports_of(lang, rel, text, aliases, stars):
+    if lang == "go":
+        return sorted(set(aliases.values()) | set(stars) | set(re.findall(r'(?m)^\s*(?:import\s+)?_\s+"([^"\n]+)"', text)))
     if lang in ("ts", "js"):
         return sorted(set(re.findall(r"""(?:from\s+|import\s*\(\s*|require\(\s*|^import\s+)['"]([^'"]+)['"]""", text, re.M)))
     if lang == "py":
-        out = set()
-        for m in re.finditer(r"^\s*from\s+(\.*[\w.]*)\s+import\s+([\w, ()*]+)", text, re.M):
-            out.add(m.group(1))
-        for m in re.finditer(r"^\s*import\s+([\w.]+)", text, re.M):
-            out.add(m.group(1))
-        return sorted(out)
+        out = set(stars) | set(re.findall(r"(?m)^[ \t]*import[ \t]+([\w.]+)", text)) | \
+            {x.strip().split()[0] for m in re.findall(r"(?m)^[ \t]*import[ \t]+([\w., \t]+)", text) for x in m.split(",") if x.strip()}
+        for v in aliases.values():                      # `from pkg import mod` may name a module: record both readings
+            mod, c, item = v.rpartition(":")
+            if c:
+                out |= {mod, (mod if mod.endswith("/") or not mod else mod + ".") + item}
+        return sorted(x for x in out if x.strip("/"))
     if lang in ("java", "kt"):
         return sorted(set(re.findall(r"^import\s+([\w.]+)", text, re.M)))
     if lang == "rs":
@@ -1077,25 +1589,26 @@ def ex_code(o, text, is_test):
     lang = CODE_EXT.get(os.path.splitext(rel)[1])
     lines = text.split("\n")
     fid = f"file:{rel}"
-    o.node(fid, "file", rel, line=1, end_line=len(lines), lang=lang, test=is_test or None, tokens=len(text) // 4)
-    for imp in imports_of(lang, text):
+    defs = [(i, q, s_, k, max(e, i)) for (i, q, s_, k, e) in DEFS.get(lang, lambda _l: [])(lines)]
+    aliases, stars, facts, gvars, uses = call_facts(lang, rel, text, defs)
+    top = {"pkg": (re.findall(r"(?m)^package\s+(\w+)", text) or [None])[0] if lang == "go" else None,
+           "default": (re.findall(r"(?m)^export\s+default\s+(?:async\s+)?(?:function\*?\s+|class\s+)?(?:memo\(|React\.memo\()?(\w+)", text) or [None])[0]
+           if lang in ("ts", "js") else None} if lang in ("go", "ts", "js") else {}
+    o.node(fid, "file", rel, line=1, end_line=len(lines), lang=lang, test=is_test or None, tokens=len(text) // 4,
+           aliases=aliases, stars=stars, gvars=gvars, **top)
+    for imp in imports_of(lang, rel, text, aliases, stars):
         o.edge(fid, "imports", f"imp:{lang}:{imp}", line=None)
-    defs = DEFS.get(lang, lambda _l: [])(lines)
-    for (i, qual, simple, kind, end) in defs:
-        end = max(end, i)
+    for (k, rel_, callee, path, ln) in uses:
+        o.edge(f"sym:{rel}#{defs[k][1]}" if k is not None else fid, rel_, f"name:{callee}", line=ln, q=path)
+    for di, (i, qual, simple, kind, end) in enumerate(defs):
         body = "\n".join(lines[i - 1:end])
         sid = f"sym:{rel}#{qual}"
         o.node(sid, "symbol", qual, line=i, end_line=end, simple=simple, symkind=kind,
-               hash=hashlib.sha1(body.encode()).hexdigest()[:12], test=is_test or None)
+               hash=hashlib.sha1(body.encode()).hexdigest()[:12], test=is_test or None,
+               **{k: v for k, v in facts.get(di, {}).items() if v})
         o.edge(fid, "defines", sid, line=i)
         if kind == "class" or kind in ("struct", "interface", "type"):
             continue
-        callees = set()
-        for c in re.findall(r"(?<![\w$])([A-Za-z_]\w*)\s*\(", body):
-            if c not in KEYWORDS and c != simple and len(c) > 2:
-                callees.add(c)
-        for c in sorted(callees)[:200]:
-            o.edge(sid, "calls", f"name:{c}", line=i, confidence="name")
         for mm in re.finditer(r"\b(FROM|JOIN|INTO|UPDATE|DELETE\s+FROM)\s+[`\"]?(?:\w+\.)?([a-z_][a-z0-9_]*)", body, re.I):
             word = mm.group(2).lower()
             if word in ("select", "set", "where", "the", "a", "values", "only", "lateral"):
@@ -1492,7 +2005,7 @@ class Graph:
         self.db.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)",
                         (rel, kind, hashlib.sha256(raw).hexdigest(), st.st_size, int(st.st_mtime_ns)))
 
-    def build(self, incremental=False):
+    def build(self, incremental=False, export=True):
         t0 = time.time()
         lockf = open(os.path.join(self.dir, ".lock"), "w")
         fcntl.flock(lockf, fcntl.LOCK_EX)
@@ -1542,8 +2055,10 @@ class Graph:
             if mode == "full":
                 self.set_meta("full_built_at", now_iso())
                 self.set_meta("full_head", head or "")
+            stale = bool(changed or removed or self.meta("export_stale") == "1" or not os.path.exists(os.path.join(self.dir, "graph.jsonl")))
+            self.set_meta("export_stale", "1" if stale and not export else "0")
             self.db.commit()
-            if changed or removed or not os.path.exists(os.path.join(self.dir, "graph.jsonl")):
+            if stale and export:                  # a text dump for diffs, written by `build`: queries never read it
                 self.export()
             self.stats = {"mode": mode, "files": len(cur), "reindexed": changed, "removed": removed,
                           "seconds": round(time.time() - t0, 2), "head": head}
@@ -1957,13 +2472,27 @@ def handlers_for(g, ep):
             out_path = e["dst"].split(" ", 1)[1]
             if path.endswith(out_path) or out_path.endswith(path):
                 rows.append(dict(e, confidence="suffix"))
+        seg = path.strip("/").split("/")              # a router mounted elsewhere: its routes are a tail of the full path
+        for k in range(1, len(seg) if not rows else 0):
+            tail = "/" + "/".join(seg[k:])
+            if not re.search(r"\w", tail.replace("{}", "")):
+                break
+            hit = g.edges("rel='route' AND dst IN (?,?)", f"ep:{meth} {tail}", f"ep:ANY {tail}")
+            if hit:
+                rows = [dict(e, confidence="suffix") for e in hit]
+                break
+    tests = {r[0] for r in g.q("SELECT path FROM files WHERE kind='test'")} if len(rows) > 1 else set()
+    rows = [e for e in rows if e["file"] not in tests] or rows
     for e in rows:
         h = e.get("handler")
         syms = [s for s in g.nodes("kind='symbol' AND id LIKE ?", f"%#%{h}") if s.get("simple") == h and not s.get("test")]
         same = [s for s in syms if s["file"] == e["file"]]
         dirs = imported_dirs(g, e["file"]) if not same else set()
         imported = [s for s in syms if os.path.dirname(s["file"]) in dirs or os.path.splitext(s["file"])[0] in dirs]
-        pick, conf = (same, "") if same else (imported, "+import") if imported else (syms, "+name")
+        R = resolver(g)                               # the route line names the handler (`certHandler.BulkRevoke`): follow it when it resolves
+        exact = [s for s in syms if any(R.reaches(x, s) not in (None, "?") for x in g.edges(
+            "file=? AND line BETWEEN ? AND ? AND rel IN ('refs','calls') AND dst=?", e["file"], e["line"], e["line"] + 3, f"name:{h}"))] if len(syms) > 1 else []
+        pick, conf = (exact, "+type") if exact else (same, "") if same else (imported, "+import") if imported else (syms, "+name")
         if pick:
             for s in pick[:3]:
                 out.append({"handler": s["id"], "span": f"{s['file']}:{s['line']}-{s['end_line']}", "route_at": f"{e['file']}:{e['line']}",
@@ -1977,18 +2506,14 @@ def imported_dirs(g, file):
     """Repo dirs / module stems that `file` imports (Go module packages, relative TS/JS, Python dotted)."""
     out = set()
     lang = CODE_EXT.get(os.path.splitext(file)[1])
-    mod = None
-    if lang == "go":
-        m = re.search(r"^module\s+(\S+)", read_text(os.path.join(g.root, "go.mod")), re.M)
-        mod = m.group(1) if m else None
     for e in g.edges("src=? AND rel='imports'", f"file:{file}"):
         spec_ = e["dst"].split(":", 2)[2]
-        if lang == "go" and mod and spec_.startswith(mod + "/"):
-            out.add(spec_[len(mod) + 1:])
+        if lang == "go":
+            out |= {resolver(g).go_dir(spec_)} - {None}
         elif lang in ("ts", "js") and spec_.startswith("."):
             out.add(os.path.normpath(os.path.join(os.path.dirname(file), spec_)).replace(os.sep, "/"))
         elif lang == "py":
-            out.add(spec_.lstrip(".").replace(".", "/"))
+            out.add(spec_.strip("/").replace(".", "/"))
     return out
 
 
@@ -2343,6 +2868,9 @@ def cmd_context(g, a):
     results = discover_results(g, phase)
     inv = tc_inventory(g, phase, results=results or None)
     rows = [c for c in inv["cases"] if (tiers is None or c["tier"] in tiers or (c["tier"] == "" and role in ROLE_TIERS))]
+    focus = getattr(a, "focus_specs", None)               # a brief for one component: only its spec's rows
+    if focus:
+        rows = [c for c in rows if any(os.path.basename(f) in (c["spec"] or "") for f in focus)]
     todo = [c for c in rows if c["verdict"] != "PASS"]
     done = [c["name"] for c in rows if c["verdict"] == "PASS"]
     todo.sort(key=lambda c: ({"HIGH": 0, "MEDIUM": 1, "LOW": 2}.get(c["priority"], 3), c["name"]))
@@ -2391,6 +2919,461 @@ def cmd_context(g, a):
     return out
 
 
+# ── brief: one file per agent with the text it needs, so nobody reads whole documents to find their part ──
+# Parts: ctx = phase_context.md; req = this phase's requirements from the BRD; plan, disc, guide = whole files; spans = the
+# role's own spec sections (context); specs / contracts / screens = whole spec files of that kind; small = whole specs up to
+# SMALL_SPECS_CHARS, else line ranges; deps = the guideline sections about packages and versions; short = plan, context and guidelines, each only up to SHORT_DOC_CHARS; diff = changed symbols.
+BRIEF_PARTS = {
+    "phase_assumptions_analyzer": "req guide", "decision_researcher": "req", "project_planner": "req guide disc",
+    "threat_model_agent": "ctx short specs", "spec_writer": "ctx plan disc req guide contracts", "ux_designer": "ctx disc contracts",
+    "spec_verifier": "ctx req plan disc guide specs", "brd_spec_reconciler": "ctx req plan disc guide specs", "plan_goal_verifier": "ctx req plan disc guide specs",
+    "design_quality_reviewer": "ctx req plan specs", "adr_agent": "disc guide specs",
+    "backend_audit_agent": "ctx short spans", "ui_audit_agent": "ctx spans",
+    "code_reviewer_I": "req specs diff", "code_reviewer_II": "guide plan small contracts diff", "security_reviewer": "ctx contracts diff",
+    "breaking_change_reviewer": "plan contracts diff", "acceptance_test_agent": "req spans", "e2e_orchestrator": "spans",
+    "spec_impl_reconciler": "req short spans", "spec_test_reconciler": "plan small contracts", "dependency_scanner": "deps", "test_runner": "",
+    "accessibility_auditor": "spans", "ui_standards_auditor": "spans", "code_quality_verifier": "spans",
+    "tenant_isolation_verifier": "spans", "migration_safety_reviewer": "spans", "reliability_agent": "ctx diff",
+    "performance_agent": "ctx spans", "system_test_agent": "plan spans",
+    "database_agent": "ctx short spans", "migration_agent": "ctx short spans", "backend_developer": "ctx short spans", "api_developer": "ctx short spans",
+    "ui_developer": "ctx short spans", "mobile_developer": "ctx short spans", "unit_test_agent": "ctx spans", "integration_test_agent": "ctx spans",
+    "ui_test_agent": "ctx spans", "mobile_test_agent": "ctx spans", "mobile_e2e_orchestrator": "spans", "manual_test_agent": "req spans",
+    "mobile_platform_auditor": "ctx screens", "wireframe_generator": "ctx", "solution_selector": "ctx specs",
+    "ci_cd_agent": "guide", "deployment_agent": "guide", "observability_agent": "req guide diff", "documentation_agent": "ctx contracts diff",
+    "demo_documenter": "req plan", "c4_diagram_agent": "req guide plan", "sequence_diagram_agent": "req guide plan specs",
+    "deployment_diagram_agent": "req guide", "eagle_diagram_agent": "req guide plan",
+    "main_session": "maps",                              # not an agent: the session that runs /plan or /develop
+}
+_whole = "reads whole source documents by design: it writes or compares all of them"
+_none = "doesn't work from the phase documents"
+NO_BRIEF = {
+    **dict.fromkeys(("brd_agent", "brd_analyzer", "brd_interviewer", "brd_writer", "impl_guidelines_agent", "product_manager",
+                     "requirements_brd_reconciler", "agent_factory", "pipeline_completeness_agent"), _whole),
+    **dict.fromkeys(("codebase_mapper", "code_optimizer", "ui_code_optimizer"), "works from the code: consumers, impact, flow, repomap"),
+    **dict.fromkeys(("debate_moderator", "debate_researcher", "debate_advocate", "debate_arbitrator"), "gets its question in a request file"),
+    **dict.fromkeys(("demo_executor", "demo_validator", "architecture_orchestrator"), _none),
+    **dict.fromkeys(("phase_builder", "phase_reviewer"), "/direct writes one short page and no specs"),
+    **dict.fromkeys(("capability_flow_mapper", "product_api_researcher", "product_doc_researcher", "product_video_researcher",
+                     "workflow_synthesizer"), "researches an outside product"),
+}
+BRIEF_MAX_CHARS = int(os.environ.get("SDLC_BRIEF_MAX_TOKENS", "70000")) * 4
+# Checkers that compare all specs with each other get them in full up to a higher limit. Measured on a phase with 76k tokens of
+# specs and 14 planted contradictions, 2 runs each: one reader found 13 and 13, split readers 13 and 14, at twice the time and cost.
+WHOLE_READERS = ("spec_verifier", "brd_spec_reconciler", "plan_goal_verifier", "design_quality_reviewer")
+WHOLE_MAX_CHARS = max(BRIEF_MAX_CHARS, 130000 * 4)
+SMALL_SPECS_CHARS = 25000 * 4
+REVIEW_BRIEF_CHARS = int(os.environ.get("SDLC_REVIEW_BRIEF_CHARS", "200000"))
+SHORT_DOC_CHARS = 6000 * 4
+BRIEF_PART_CHARS = 25000                                 # a shell command's output is cut to a preview at 30,000 characters
+
+
+def brief_lines(g, rel, s, e):
+    """Lines s-e of a document with their own line numbers, so findings can cite the source."""
+    ls = doc_lines(g, rel)
+    return "\n".join(f"{n}| {ls[n - 1]}" for n in range(s, min(e, len(ls)) + 1))
+
+
+def brief_requirements(g, phase, only=None, own_only=False):
+    """[(start, end)] of docs/BRD.md for this phase + (ID or title, start, end) of the parts left out, which get a map entry.
+    A requirement starts at a heading or at a bold paragraph line ('**FR-006: ...**'). only: the requirement IDs of one
+    component; then long sections that name none of them and no NFR are left out too. own_only: nothing but those requirements."""
+    ls = doc_lines(g, "docs/BRD.md")
+    heads, code = [], False
+    for n, l in enumerate(ls, 1):
+        code ^= l.lstrip().startswith("```")
+        m = None if code else re.match(r"^(#{1,6})\s+(.*)$", l) or re.match(r"^(\*\*)((?:FR|NFR)-[A-Z0-9-]*\d+\b.*)$", l)
+        if m:
+            heads.append((n, 7 if m.group(1) == "**" else len(m.group(1)), m.group(2)))
+    mine = {e["src"][4:] for e in g.edges("rel='assigned_to' AND dst=?", f"phase:{phase}")}
+    drop, left = [], []
+    for k, (n, lv, title) in enumerate(heads):
+        end = next((x[0] - 1 for x in heads[k + 1:] if x[1] <= lv), len(ls))
+        m = re.match(r"\W*((?:FR|NFR)-[A-Z0-9-]*\d+)\b", title)
+        if not m:
+            own = "\n".join(ls[n - 1:(heads[k + 1][0] - 1 if k + 1 < len(heads) else len(ls))])
+            if own_only or only and len(own) > 4000 and "NFR-" not in own and not any(re.search(rf"\b{re.escape(i)}\b", own) for i in only):
+                drop.append((n, n + own.count("\n"))); left.append((title, n, n + own.count("\n")))
+            continue
+        rid = m.group(1)
+        if only:
+            if (own_only or rid.startswith("FR")) and rid not in only:
+                drop.append((n, end)); left.append((rid, n, end))
+            continue
+        ph = re.search(r"^[-*\s]*\**Phase\**\s*:?\**\s*:?\s*(\d+)", "\n".join(ls[n:end]), re.M | re.I)
+        if rid in mine or not (mine or ph) or (ph and int(ph.group(1)) == phase) or (ph is None and not rid.startswith("FR")):
+            continue                                       # an NFR with no phase applies to every phase
+        drop.append((n, end)); left.append((rid, n, end))
+    if only:                                               # table rows about other requirements only (matrix, mapping, questions)
+        rows = [n for n, l in enumerate(ls, 1) if l.lstrip().startswith("|") and (r := req_ids(l)) and not r & only and "NFR-" not in l
+                and not any(s <= n <= e for s, e in drop)]
+        for n in rows:
+            if drop and drop[-1][1] == n - 1 and len(drop[-1]) == 3:
+                drop[-1] = (drop[-1][0], n, "rows")
+            else:
+                drop.append((n, n, "rows"))
+        left += [("rows", s, e) for s, e, *x in drop if x]
+        drop = [d[:2] for d in drop]
+    keep, at = [], 1
+    for s, e in sorted(drop):
+        if s > at:
+            keep.append((at, s - 1))
+        at = max(at, e + 1)
+    if at <= len(ls):
+        keep.append((at, len(ls)))
+    return keep, left
+
+
+def req_ids(text):
+    """The FR IDs a text names, with ranges such as FR-030 to FR-035 or FR-030..035 written out."""
+    out = set()
+    for m in re.finditer(r"\b(FR-(?:[A-Z]+-)?)(\d+)(?:\s*(?:to|through|\.\.|…|–|—|-)\s*(?:\1)?(\d+)\b)?", text):
+        lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
+        out |= {f"{m.group(1)}{x:0{len(m.group(2))}d}" for x in range(lo, (hi if lo <= hi < lo + 200 else lo) + 1)}
+    return out
+
+
+# These compare a component with its rules, not with its tests: spec_test_reconciler and the test agents keep every row
+# It runs tests that are already written: the sections with its test rows are quoted, the rest of the specs is a map
+ROWS_ONLY = ("e2e_orchestrator",)
+# On a re-review they judge the changes since the first one, whose report they read: the phase's rules are a map, and the change
+# list starts at that review
+RECHECK_ROLES = ("security_reviewer",)
+NO_TEST_ROWS = ("code_reviewer_I", "code_reviewer_II", "spec_impl_reconciler")
+
+
+def without_test_rows(g, rel):
+    """[(start, end)] of a long spec without its test-case table rows + the runs left out, or (None, []) when it is short."""
+    ls = doc_lines(g, rel)
+    if sum(len(l) + 1 for l in ls) <= SMALL_SPECS_CHARS:
+        return None, []
+    runs = []
+    for n, l in enumerate(ls, 1):
+        if re.match(r"\s*\|[\s*`]*TC-[A-Z0-9]+-\d", l):
+            if runs and runs[-1][1] == n - 1:
+                runs[-1][1] = n
+            else:
+                runs.append([n, n])
+    keep, at = [], 1
+    for s, e in runs:
+        if s > at:
+            keep.append((at, s - 1))
+        at = e + 1
+    return (keep + ([(at, len(ls))] if at <= len(ls) else []), runs) if runs else (None, [])
+
+
+def brief_decisions(g, focus, ids):
+    """[(start, end)] of a long decision ledger for one component + the headings left out. In full: decisions its spec cites, that name
+    the component or one of its requirements, or that cite or amend such a decision. The rest keep their heading, which states the ruling."""
+    rel = "docs/DECISIONS.md"
+    ls = doc_lines(g, rel)
+    heads = [(n, m.group(1)) for n, l in enumerate(ls, 1) if (m := re.match(r"^#{2,4}\s+(D-\d+)\b", l))]
+    if not heads:
+        return None, []
+    text = {d: (n, heads[k + 1][0] - 1 if k + 1 < len(heads) else len(ls)) for k, (n, d) in enumerate(heads)}
+    body = {d: "\n".join(ls[s - 1:e]) for d, (s, e) in text.items()}
+    old = {d for d in body if re.search(r"(?m)^\s*-\s*status:\s*(?:reversed|superseded)\b", body[d])}
+    if not focus or sum(len(l) + 1 for l in ls) - sum(len(body[d]) for d in old) <= SHORT_DOC_CHARS:
+        if not old:
+            return None, []
+        keep = [(1, heads[0][0] - 1)] + [text[d] for d in body if d not in old]            # what no longer holds is a heading only
+        return [x for x in keep if x[0] <= x[1]], [(*text[d], f"{d} reversed") for d in body if d in old]
+    spec = "\n".join("\n".join(doc_lines(g, f)) for f in focus)
+    names = [n for f in focus for n in {os.path.basename(f)[:-3], os.path.basename(f)[:-3].split("-")[0]} if len(n) > 2]
+    names = re.compile(r"(?i)(?<![a-z0-9])(?:" + "|".join(re.escape(n).replace(r"\-", r"[-_ ]") for n in names) + r")(?![a-z0-9])")
+    mine = {d for d in body if re.search(rf"\b{d}\b", spec) or names.search(body[d]) or req_ids(body[d]) & ids}
+    mine |= {d for d in body if set(re.findall(r"\bD-\d+\b", ls[text[d][0] - 1])) & mine}        # "D-0xx amended": the later ruling
+    keep = [(1, heads[0][0] - 1)] + [text[d] for d in body if d in mine - old]
+    return [x for x in keep if x[0] <= x[1]], [(*text[d], f"{d} reversed" if d in old else d) for d in body if d not in mine - old]
+
+
+def dependency_sections(g, rel):
+    """[(start, end)] of the guideline sections about packages, versions, licences or security, or None (quote it all) when no
+    heading names versions or dependencies. The rest is in the document's map."""
+    ls, heads, code = doc_lines(g, rel), [], False
+    for n, l in enumerate(ls, 1):
+        code ^= l.lstrip().startswith("```")
+        if not code and re.match(r"^#{1,6}\s", l):
+            heads.append(n)
+    if not any(re.search(r"(?i)version|dependenc", ls[n - 1]) for n in heads):
+        return None
+    keep = [(1, heads[0] - 1)] if heads[0] > 1 else []
+    for k, n in enumerate(heads):
+        end = heads[k + 1] - 1 if k + 1 < len(heads) else len(ls)
+        if (re.search(r"(?i)stack|version|dependenc|package|licen[cs]|supply|securit|constraint", ls[n - 1])
+                or re.search(r"(?i)\bdependenc|\bpackages?\b|licen[cs]e|lock-?file|registry|install script", "\n".join(ls[n:end]))):
+            keep.append((n, end))
+    return keep
+
+
+def recheck_base(g, phase, words):
+    """The commit a re-review starts from: the range its prompt names, else the commit of the first reviews."""
+    m = re.search(r"\b([0-9a-f]{7,40})\.\.", words)
+    try:
+        sha = m.group(1) if m else open(os.path.join(g.root, f"agent_state/phases/{phase}/wave4_sha")).read().strip()
+    except OSError:
+        return None
+    ok = subprocess.run(["git", "-C", g.root, "cat-file", "-e", sha + "^{commit}"], capture_output=True).returncode == 0
+    return sha if ok else None
+
+
+def doc_map(g, rel):
+    """Every section of a document as 'start-end title (tokens)', so any part can be opened by line range."""
+    ls, out, code = doc_lines(g, rel), [], False
+    heads = []
+    for n, l in enumerate(ls, 1):
+        code ^= l.lstrip().startswith("```")
+        m = None if code else re.match(r"^(#{1,6})\s+(.*)$", l)
+        if m:
+            heads.append((n, len(m.group(1)), m.group(2)))
+    for k, (n, lv, title) in enumerate(heads):
+        end = heads[k + 1][0] - 1 if k + 1 < len(heads) else len(ls)
+        out.append(f"{n}-{end} {'  ' * (lv - 1)}{title[:110]} (~{sum(len(x) + 1 for x in ls[n - 1:end]) // 4})")
+    return "\n".join(out) or f"1-{len(ls)} (no headings)"
+
+
+def brief_focus(g, phase, words):
+    """What one agent works on: the phase's spec files and the requirement IDs named in its prompt or task."""
+    have = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') AND phase=? ORDER BY file", phase) if d["file"].endswith(".md")]
+    shared = re.compile(r"/(data-contracts|api-contracts|README|INDEX|index|archetype-mapping)\.md$")
+    own = [f for f in have if not shared.search(f)]
+    named = lambda fs: [f for f in fs if re.search(rf"(?<![\w-]){re.escape(os.path.basename(f))}(?!\w)", words)]
+    specs = named(own)
+    if not specs:                                          # "Component: provisioning" is provisioning.md or provisioning-api.md
+        slug = lambda s: re.sub(r"[\W_]+", "-", s.lower()).strip("-")
+        earlier = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') ORDER BY phase DESC, file") if d["file"].endswith(".md") and not shared.search(d["file"])]
+        for c in re.findall(r"(?i)\bcomponent\s*[:=]\s*[`\"']?([\w-]+(?: [\w-]+)?)", words):
+            for name in (slug(c), slug(c.split()[0])):
+                hit = next((x for x in ([f for f in fs if re.match(re.escape(name) + r"(-|\.|$)", slug(os.path.basename(f)[:-3]))] for fs in (own, earlier)) if x), [])
+                if hit:
+                    specs += [f for f in hit if f not in specs]; break
+    whole_phase = re.search(r"/specs/\*|\ball (?:the |phase \d+ )*specs\b", words)
+    if own and len(set(specs) & set(own)) == len(own) or whole_phase:      # names every spec, or specs/*: it works on the whole phase
+        specs = []
+    ids = set()
+    for m in re.finditer(r"\b(FR-[A-Z0-9-]*?)(\d+)(?:\s*(?:to|through|\.\.|–|-)\s*(?:\1)?(\d+))?\b", words):
+        lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
+        if hi - lo < 200:
+            ids |= {f"{m.group(1)}{x:0{len(m.group(2))}d}" for x in range(lo, max(lo, hi) + 1)}
+    mine = {e["src"][4:] for e in g.edges("rel='assigned_to' AND dst=?", f"phase:{phase}")}
+    if mine and not specs:                                 # "FR-009..FR-024 are later phases" doesn't make them this agent's subject
+        ids &= mine
+        ids = set() if ids == mine or whole_phase else ids
+    for f in specs:
+        own = {e["dst"][4:] for e in g.edges("file=? AND rel='covers'", f) if e["dst"].startswith("req:")}
+        ids |= own or {e["dst"][4:] for e in g.edges("file=? AND rel='mentions_req'", f) if e["dst"].startswith("req:")}
+    return specs, ids
+
+
+def write_brief(g, a, phase, role):
+    P = f"docs/design/phases/{phase}"
+    focus, ids = brief_focus(g, phase, getattr(a, "focus", None) or "")
+    a = argparse.Namespace(**{**vars(a), "focus_specs": focus})
+    parts = BRIEF_PARTS[role].split()
+    have = lambda rel: os.path.exists(os.path.join(g.root, rel))
+    words = getattr(a, "focus", None) or ""
+    base = None                                            # set only for a re-review: its first report is there and the prompt says so
+    if role in RECHECK_ROLES and have(f"agent_state/phases/{phase}/reports/security_review.md") and re.search(r"(?i)\bre-?(?:review|check|verif)|\bwave[- ]5v", words):
+        base = recheck_base(g, phase, words)
+    if base:
+        parts = [x for x in parts if x != "ctx"]
+    body, inc = [], []
+
+    def add(rel, spans=None):
+        if not have(rel) or rel in [i[0] for i in inc]:
+            return
+        n = len(doc_lines(g, rel))
+        spans = [(s, min(e, n)) for s, e in (spans or [(1, n)]) if s <= n]
+        inc.append((rel, spans == [(1, n)]))
+        body.append(f"## {rel}" + ("" if spans == [(1, n)] else " (lines " + ", ".join(f"{s}-{e}" for s, e in spans) + ")")
+                    + "\n\n" + "\n…\n".join(brief_lines(g, rel, s, e) for s, e in spans))
+    add("docs/PROJECT_FACTS.md")
+    spans, other_d = brief_decisions(g, focus, ids) if have("docs/DECISIONS.md") else (None, [])
+    add("docs/DECISIONS.md", spans)
+    left = []
+    specs = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') AND phase=? ORDER BY file", phase) if d["file"].endswith(".md")]
+    no_tc = {f: without_test_rows(g, f) for f in focus} if role in NO_TEST_ROWS else {}
+    for x in parts:
+        if x == "ctx":
+            add(f"{P}/phase_context.md")
+        elif x == "plan":
+            add(f"{P}/PHASE_PLAN.md")
+        elif x == "guide":
+            add("docs/IMPLEMENTATION_GUIDELINES.md")
+        elif x == "deps" and have("docs/IMPLEMENTATION_GUIDELINES.md"):
+            add("docs/IMPLEMENTATION_GUIDELINES.md", dependency_sections(g, "docs/IMPLEMENTATION_GUIDELINES.md"))
+        elif x == "disc":
+            for f in ("DISCUSSION", "assumptions", "open_questions", "risks"):
+                add(f"agent_state/phases/{phase}/{f}.md")
+        elif x == "req" and have("docs/BRD.md"):
+            spans, left = brief_requirements(g, phase, ids)
+            add("docs/BRD.md", spans)
+        elif x == "specs":
+            for f in focus or specs:
+                add(f, no_tc.get(f, (None,))[0])
+            add(f"{P}/DESIGN_INDEX.md")
+            if focus:
+                for f in [f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md"]:
+                    add(f)
+        elif x == "small":                                 # the specs in full when they are its component's or short; else line ranges
+            if focus or sum(len(l) + 1 for f in specs for l in doc_lines(g, f)) <= SMALL_SPECS_CHARS:
+                for f in focus or specs:
+                    add(f, no_tc.get(f, (None,))[0])
+        elif x == "short":                                 # they opened these in full from a map: quote them when they are short
+            for f in (f"{P}/PHASE_PLAN.md", f"{P}/phase_context.md", "docs/IMPLEMENTATION_GUIDELINES.md"):
+                if have(f) and sum(len(l) + 1 for l in doc_lines(g, f)) <= SHORT_DOC_CHARS:
+                    add(f)
+        elif x == "contracts":
+            for f in [f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md"]:
+                add(f)
+        elif x == "screens":
+            for f in specs:
+                if "wireframe" in f and (not focus or f in focus):
+                    add(f)
+        elif x in ("spans", "diff"):
+            if x == "spans" and focus and role not in ROWS_ONLY:                     # one component: its whole spec, not only the sections with test rows
+                for f in [*focus, f"{P}/specs/data-contracts.md"]:
+                    add(f, no_tc.get(f, (None,))[0])
+            c = argparse.Namespace(**{**vars(a), "agent": role, "phase": str(phase), "base": base})
+            res = cmd_diff_context(g, c) if x == "diff" else cmd_context(g, c)
+            for key in [k for k in res if k.startswith("spec_sections_to_read")]:
+                rows = res.pop(key)
+                for r in rows:
+                    w = r["where"] if isinstance(r, dict) else r
+                    m = re.match(r"([^\s:]+)(?::\s*([\d\-, ]+))?", w)
+                    if m:
+                        sp = [tuple(map(int, y.split("-"))) for y in re.findall(r"\d+-\d+", m.group(2) or "")]
+                        prev = next((b for b in range(len(inc)) if inc[b][0] == m.group(1)), None)
+                        if prev is None:
+                            add(m.group(1), sorted(set(sp)) or None)
+                        elif not inc[prev][1] and m.group(1) not in focus:             # more sections of a file already in the brief
+                            body[prev] += "\n…\n" + "\n…\n".join(brief_lines(g, m.group(1), s, e) for s, e in sp)
+            for k in ("read_first", "note", "whole_specs_dir_tokens", "spec_sections_tokens"):
+                res.pop(k, None)
+            body.append(f"## Your {'changes to review' if x == 'diff' else 'work list'} (from the project index)\n\n" + fit(cap_lists(res, a.limit), 20000, render))
+            inc.append((f"({x})", True))
+    # A reviewer also reads the component's code. With a large spec quoted as well, its context fills up and is summarised in the
+    # middle of the review: measured in 23 of 24 reviews of a 95k-token component. Then the spec becomes line ranges.
+    light = [f for f in focus if role in NO_TEST_ROWS and sum(map(len, body)) > REVIEW_BRIEF_CHARS and f in [i[0] for i in inc]]
+    if light:
+        for k in range(len(body) - 1, -1, -1):
+            if any(body[k].startswith(f"## {f}") for f in light) or body[k].startswith("## docs/BRD.md"):
+                del body[k]
+        inc = [i for i in inc if i[0] not in (*light, "docs/BRD.md")]
+        no_tc = {}
+        if "req" in parts and have("docs/BRD.md"):
+            spans, left = brief_requirements(g, phase, ids, own_only=True)
+            add("docs/BRD.md", spans)
+    note = [f"# Brief: {role}, phase {phase}", "",
+            "Made from the project's documents just before you started. It replaces reading them. The number before each line is its "
+            "line in the source file: cite that file and line, not this one. Open a source only for a part that is left out "
+            "here and that your work needs."]
+    if focus or ids:
+        note.append(f"Made for {', '.join(focus + sorted(ids)[:40])}. " + ("The requirements are here in full; the spec and the rest of the phase are listed by line range."
+                    if light else "Those are here in full; the rest of the phase is listed by line range."))
+    # Over the limit: whole documents outside the agent's own component become a map, the largest first. Never cut text.
+    keep = {"docs/PROJECT_FACTS.md", "docs/DECISIONS.md", f"{P}/phase_context.md", f"{P}/PHASE_PLAN.md", *focus, *(["docs/BRD.md"] if ids else [])}
+    if base:
+        note.append(f"You re-review the changes since {base[:12]}. Your first report and the findings say what to re-check; the phase's rules are listed by "
+                    "line range: open those that a change or a finding touches.")
+    if light:
+        note.append("Your component is large. Read its code file by file, and before you judge a file open the spec sections that govern it, by the line "
+                    "ranges in the map below. Every rule section counts; test-case tables only when a rule is unclear.")
+    maps = list(light)
+    if "maps" in parts:                                    # the main session coordinates: where everything is, not its text
+        maps = [f for f in ("docs/BRD.md", "docs/IMPLEMENTATION_GUIDELINES.md", f"{P}/PHASE_PLAN.md", f"{P}/phase_context.md", f"{P}/DESIGN_INDEX.md",
+                            f"agent_state/phases/{phase}/DISCUSSION.md", *specs) if have(f)]
+    while sum(map(len, body)) > (REVIEW_BRIEF_CHARS * 6 // 10 if light else WHOLE_MAX_CHARS if role in WHOLE_READERS and "SDLC_BRIEF_MAX_TOKENS" not in os.environ else BRIEF_MAX_CHARS):
+        big = max((k for k, b in enumerate(body) if (m := re.match(r"## ((?:docs|agent_state)/\S+)", b)) and m.group(1) not in keep), key=lambda k: len(body[k]), default=None)
+        if big is None or len(body[big]) < 8000:
+            break
+        maps.append(re.match(r"## (\S+)", body[big]).group(1)); del body[big]
+    whole = sorted(set(specs) - {i[0] for i in inc}) if focus or role in ROWS_ONLY or {"specs", "small"} & set(parts) else []
+    # Every brief points to all main documents, so an agent opens the section it needs instead of the document
+    got = {i[0] for i in inc} | set(maps) | set(whole)
+    if role in ROWS_ONLY or "deps" in parts:               # quoted in part: the map says where the rest is
+        got -= {f for f, all_ in inc if not all_ and f != "docs/DECISIONS.md"}
+    other = [f for f in ("docs/BRD.md", "docs/IMPLEMENTATION_GUIDELINES.md", f"{P}/PHASE_PLAN.md", f"{P}/phase_context.md", f"{P}/threat-model.md",
+                         f"agent_state/phases/{phase}/reports/threat_model.md", f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md",
+                         *(sorted(set(specs) & {i[0] for i in inc}) if role in ROWS_ONLY else []),
+                         # a component specified in an earlier phase: that phase's contracts
+                         *sorted({f"{os.path.dirname(x)}/{c}-contracts.md" for x in focus for c in ("data", "api")} - {f"{P}/specs/{c}-contracts.md" for c in ("data", "api")}))
+             if have(f) and f not in got]
+    for f in maps + whole + other:
+        body.append(f"## Map of {f} ({'quoted above in part' if f in [i[0] for i in inc] else 'not quoted here'}: open the sections you need by line range)\n\n{doc_map(g, f)}")
+    for f, (_, runs) in no_tc.items():
+        if runs:
+            tc = lambda n: re.search(r"TC-[A-Z0-9]+-\d+", doc_lines(g, f)[n - 1]).group(0)
+            body.append(f"## Map of the test cases in {f} (everything else of it is quoted above; open rows by line range when a rule is unclear)\n\n"
+                        + "\n".join(f"{s}-{e} {tc(s)} to {tc(e)}" for s, e in runs))
+    if other_d:
+        body.append("## Map of the other decisions in docs/DECISIONS.md (settled too: each heading is the ruling; open one by line range when your work touches it)\n\n"
+                    + "\n".join(f"{s}-{e} {doc_lines(g, 'docs/DECISIONS.md')[s - 1].lstrip('# ')}{' [REVERSED: no longer holds]' if d.endswith('reversed') else ''}" for s, e, d in other_d))
+    if left and "docs/BRD.md" not in maps:
+        body.append("## Map of the other requirements in docs/BRD.md (open one by line range when your work touches it)\n\n"
+                    + "\n".join(f"{s}-{e} " + (f"table rows about {', '.join(x[:3])}{f' and {len(x) - 3} more' if len(x) > 3 else ''}" if t == "rows" and (x := sorted(req_ids(' '.join(doc_lines(g, 'docs/BRD.md')[s - 1:e]))))
+                                else doc_lines(g, 'docs/BRD.md')[s - 1].lstrip('# ')[:110]) for t, s, e in left))
+    rest = sorted(set(specs) - {i[0] for i in inc} - set(whole) - set(maps) - set(other))
+    if rest:
+        note.append("Specs with no part quoted here: " + ", ".join(rest) + ".")
+    chunks, cur = [], "\n".join(note)
+    for b in body:
+        while len(cur) + len(b) > BRIEF_PART_CHARS:
+            room = BRIEF_PART_CHARS - len(cur)
+            cut = b.rfind("\n", 0, room) if room > 4000 else -1
+            if cut > 0:
+                cur, b = cur + "\n\n" + b[:cut], b[cut + 1:]
+            chunks.append(cur); cur = "(continued)"
+        cur += "\n\n" + b
+    chunks.append(cur)
+    if len(chunks) > 1:
+        where = [f"part {k}: " + ", ".join(re.findall(r"(?m)^## ((?:docs/|agent_state/)\S+|Your [\w ]+|Map of \S+)", c)) for k, c in enumerate(chunks, 1)]
+        chunks[0] = chunks[0].replace("\n\n## ", "\nWhat starts where: " + "; ".join(w.rstrip(": ") for w in where) + ".\n\n## ", 1)
+    d = os.path.join(g.root, "agent_state", "graph", "briefs", f"phase-{phase}")     # ignored by git, like the index
+    os.makedirs(d, exist_ok=True)
+    paths = []
+    slug = "__" + re.sub(r"\W+", "_", "_".join([os.path.basename(f)[:-3] for f in focus] or sorted(ids)[:2]))[:50] if focus or ids else ""
+    slug += f"_{hashlib.sha1(' '.join(focus + sorted(ids)).encode()).hexdigest()[:4]}" if slug else ""
+    for k, c in enumerate(chunks, 1):
+        rel = f"agent_state/graph/briefs/phase-{phase}/{role}{slug}{'' if k == 1 else f'-{k}'}.md"
+        with open(os.path.join(g.root, rel), "w", encoding="utf-8") as f:
+            f.write(c + "\n")
+        paths.append(rel)
+    # 2 characters per token: measured on two projects (IDs, tables and line numbers split into many tokens), not the usual 4
+    # said before the agent opens anything: it opens its brief and the files its prompt names in the same first turn
+    held = [f for f, whole_ in inc if whole_ and "/" in f and f not in maps]
+    part = [f for f, whole_ in inc if not whole_ and "/" in f and f not in maps]
+    tell = lambda fs: ", ".join(f.replace(f"{P}/", "").replace(f"agent_state/phases/{phase}/", "") for f in fs)
+    return (f"BRIEF {role}: {' '.join(paths)} (~{sum(map(len, chunks)) // 2:,} tokens)" + (f" HOLDS in full: {tell(held)}" if held else "")
+            + (f"; the parts you need of: {tell(part)}" if part else "") + (f"; line ranges for: {tell(maps + whole + other)}" if maps + whole + other else ""))
+
+
+def cmd_brief(g, a):
+    roles = [r for r in re.split(r"[,\s]+", a.agents) if r]
+    bad = [r for r in roles if not re.fullmatch(r"[A-Za-z0-9_]+", r)]
+    if bad:
+        return {"_line": f"sdlc-graph: not an agent name: {bad[0]}", "_rc": 2}
+    lines = [write_brief(g, a, int(a.phase), r) if r in BRIEF_PARTS else f"no brief for {r}: {NO_BRIEF.get(r, 'not a phase agent')}" for r in roles]
+    if any(l.startswith("BRIEF ") for l in lines):
+        lines.append("Open every file with the Read tool, one call per file, all in one message. Don't `cat` them: a shell command's output is cut off "
+                     "at 30,000 characters, and two parts are longer than that. Then don't open what they hold in full again.")
+    return {"_line": "\n".join(lines)}
+
+
+def cmd_split(g, a):
+    """Groups of spec files that one checker can read in full: one line per group. One line = one checker for the phase."""
+    phase, cap = int(a.phase), int(a.tokens)
+    own = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') AND phase=? ORDER BY file", phase) if d["file"].endswith(".md")
+           and not re.search(r"/(data-contracts|api-contracts|README|INDEX|index|archetype-mapping)\.md$", d["file"])]
+    size = lambda f: sum(len(l) + 1 for l in doc_lines(g, f)) // 4
+    if sum(map(size, own)) <= cap:
+        return {"_line": f"1 group (~{sum(map(size, own)):,} tokens): the whole phase"}
+    groups = []
+    for f in sorted(own, key=size, reverse=True):
+        room = next((x for x in groups if sum(map(size, x)) + size(f) <= cap), None)
+        groups.append([f]) if room is None else room.append(f)
+    return {"_line": "\n".join(f"group {k} (~{sum(map(size, x)):,} tokens): {' '.join(sorted(x))}" for k, x in enumerate(groups, 1))}
+
+
 def changed_since(g, base):
     """{file: [(start, end)]} of changed line ranges in the NEW file since base (committed + working tree)."""
     diff = git(g.root, "diff", "--unified=0", "--no-color", base, "--", ".", ":(exclude)agent_state", ":(exclude)docs/design/stitch")
@@ -2434,64 +3417,602 @@ def default_base(g, phase):
     return "HEAD~1"
 
 
-def callers_of(g, sym):
+# ── call resolution: which definition a recorded call site reaches ──
+RESOLVED_LANGS = {"go", "py", "ts", "js"}
+EXT = ("ext",)                                          # standard library, third party or a builtin type
+GO_BUILTIN = set("string bool byte rune int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 uintptr float32 float64 "
+                 "complex64 complex128 error any".split())
+PY_BUILTIN = set("str int float bool bytes list dict set tuple object type None Any frozenset bytearray complex Exception "
+                 "List Dict Set Tuple Callable Iterable Iterator Mapping Sequence Path datetime date Decimal".split())
+
+
+class Resolver:
+    """Follows access paths through imports, fields, return types and method sets. Values: ("pkg", key), ("type", key, name),
+    ("expr", file, type text), ("func", node), ("iface", key, type, method), EXT, or None when the index cannot tell."""
+
+    def __init__(self, g):
+        self.g = g
+        self.files = {r[0] for r in g.q("SELECT path FROM files WHERE kind IN ('code','test')")}
+        self.fmeta, self.memo, self.ext_dirs = {}, {}, {}
+        self.dirs = {}
+        for f in self.files:
+            self.dirs.setdefault(os.path.dirname(f), []).append(f)
+
+    def meta(self, f):
+        if f not in self.fmeta:
+            n = self.g.nodes("id=? AND kind='file'", f"file:{f}")
+            self.fmeta[f] = n[0] if n else {}
+        return self.fmeta[f]
+
+    def lang(self, f):
+        return CODE_EXT.get(os.path.splitext(f)[1])
+
+    def once(self, key, fn):
+        if key not in self.memo:
+            self.memo[key] = None                       # a cycle resolves to "cannot tell"
+            self.memo[key] = fn()
+        return self.memo[key]
+
+    # ── where names live ──
+    def go_modules(self):
+        def find():
+            out, seen = [], set()
+            for f in self.files:
+                d = os.path.dirname(f)
+                while f.endswith(".go") and d not in seen:
+                    seen.add(d)
+                    m = re.search(r"(?m)^module\s+(\S+)", read_text(os.path.join(self.g.root, d, "go.mod")))
+                    if m:
+                        out.append((m.group(1), d))
+                    if not d:
+                        break
+                    d = os.path.dirname(d)
+            return sorted(out, key=lambda x: -len(x[0]))
+        return self.once("gomod", find)
+
+    def go_dir(self, spec):
+        for mod, d in self.go_modules():
+            if spec == mod or spec.startswith(mod + "/"):
+                p = "/".join(x for x in (d, spec[len(mod) + 1:]) if x)
+                return p if p in self.dirs else None
+        return None
+
+    def up(self, f):
+        d = os.path.dirname(f)
+        while True:
+            yield d
+            if not d:
+                return
+            d = os.path.dirname(d)
+
+    def py_file(self, src, dotted):
+        """The repo file of a module as `src` would import it: from any parent directory (source root), else a unique suffix."""
+        def find():
+            if not dotted.strip("/"):
+                return None
+            p = dotted.strip("/").replace(".", "/")
+            for d in ([""] if dotted.startswith("/") else list(self.up(src)) + ["src"]):
+                for c in (f"{p}.py", f"{p}/__init__.py"):
+                    c = f"{d}/{c}" if d else c
+                    if c in self.files:
+                        return c
+            if "/" in p and not dotted.startswith("/"):
+                hit = [f for f in self.by_stem().get(p.rsplit("/", 1)[1], ()) if f.endswith((f"/{p}.py", f"/{p}/__init__.py"))]
+                return hit[0] if len(hit) == 1 else None
+            return None
+        return self.once(("pyf", os.path.dirname(src), dotted), find)
+
+    def by_stem(self):
+        def find():
+            out = {}
+            for f in self.files:
+                if f.endswith(".py"):
+                    s = f[:-3].split("/")
+                    out.setdefault(s[-2] if s[-1] == "__init__" and len(s) > 1 else s[-1], []).append(f)
+            return out
+        return self.once("stems", find)
+
+    def ts_file(self, src, spec):
+        def find():
+            if spec.startswith("."):
+                bases = [os.path.normpath(os.path.join(os.path.dirname(src), spec)).replace(os.sep, "/")]
+            else:
+                m = re.match(r"^(?:[@~]/|[#~](?=\w))(.+)$", spec)
+                rest = m.group(1) if m else spec
+                bases = [f"{d}/{x}".strip("/") for d in self.up(src) for x in (f"src/{rest}", rest, f"app/{rest}")] if m or "/" in spec else []
+                for name, d in self.ts_packages():
+                    if spec == name or spec.startswith(name + "/"):
+                        r = spec[len(name) + 1:]
+                        bases = [f"{d}/{x}".strip("/") for x in ((r, f"src/{r}") if r else ("src/index", "index"))]
+            for b in bases:
+                b2 = re.sub(r"\.(?:m|c)?jsx?$", "", b)
+                for c in [b] + [x + e for x in (b, b2) for e in (".ts", ".tsx", ".js", ".jsx", ".mjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx")]:
+                    if c in self.files:
+                        return c
+            return None
+        return self.once(("tsf", os.path.dirname(src), spec), find)
+
+    def ts_packages(self):
+        def find():
+            out, seen = [], set()
+            for f in self.files:
+                if self.lang(f) not in ("ts", "js"):
+                    continue
+                for d in self.up(f):
+                    if d in seen:
+                        break
+                    seen.add(d)
+                    m = re.search(r'(?m)^\s*"name"\s*:\s*"([^"]+)"', read_text(os.path.join(self.g.root, d, "package.json")))
+                    if m:
+                        out.append((m.group(1), d))
+            return sorted(out, key=lambda x: -len(x[0]))
+        return self.once("tspkg", find)
+
+    def key(self, f):
+        """The scope a file's top-level names share: its directory in Go, the file itself elsewhere."""
+        return os.path.dirname(f) if f.endswith(".go") else f
+
+    def syms(self, key, name):
+        def find():
+            rows = self.g.nodes("kind='symbol' AND name=?", name)
+            return [r for r in rows if self.key(r["file"]) == key]
+        return self.once(("sym", key, name), find)
+
+    def as_value(self, n):
+        return ("type", self.key(n["file"]), n["name"]) if n.get("symkind") in ("class", "struct", "interface", "type") else ("func", n)
+
+    def member(self, key, name, depth=0):
+        """A top-level name of a package or module."""
+        def find():
+            s = [x for x in self.syms(key, name) if "." not in x["name"]]
+            if s:
+                return self.as_value(s[0])
+            files = self.dirs.get(key, []) if key not in self.files else [key]
+            for f in files:
+                v = self.meta(f).get("gvars", {}).get(name)
+                if v:
+                    return self.walk(f, v) if v != "?" else None
+            if key in self.files:
+                f = key
+                if f.endswith("__init__.py"):
+                    sub_ = self.py_file(f, "/" + (os.path.dirname(f) + "/" + name).replace("/", "."))
+                    if sub_:
+                        return ("pkg", sub_)
+                if depth < 5:
+                    if name in self.meta(f).get("aliases", {}):
+                        return self.alias(f, name, depth + 1)
+                    for st in self.meta(f).get("stars", []):
+                        m = self.module(f, st)
+                        v = self.member(m, name, depth + 1) if m else None
+                        if v:
+                            return v
+            return None
+        return self.once(("mem", key, name), find)
+
+    def module(self, f, spec):
+        return self.go_dir(spec) if f.endswith(".go") else self.py_file(f, spec) if f.endswith(".py") else self.ts_file(f, spec)
+
+    def alias(self, f, name, depth=0):
+        al = self.meta(f).get("aliases", {})
+        if name not in al:
+            return None
+        spec = al[name]
+        if f.endswith(".go"):
+            d = self.go_dir(spec)
+            return ("pkg", d) if d is not None else EXT
+        mod, _c, item = spec.rpartition(":") if ":" in spec else (spec, "", "")
+        m = self.module(f, mod)
+        if f.endswith(".py"):
+            if item:
+                sub_ = self.py_file(f, f"{mod}.{item}" if mod.strip("/") else f"/{item}")
+                if m:
+                    return self.member(m, item, depth) or (("pkg", sub_) if sub_ else None)
+                return ("pkg", sub_) if sub_ else ("ns", spec.replace(":", ".")) if self.py_dir(f, spec.replace(":", ".")) else EXT
+            return ("pkg", m) if m else ("ns", spec) if self.py_dir(f, spec) else EXT
+        if not m:
+            return EXT if not spec.startswith(".") else None
+        if item == "*":
+            return ("pkg", m)
+        if item == "default":
+            return self.member(m, self.meta(m).get("default") or name, depth)
+        return self.member(m, item, depth)
+
+    def py_dir(self, f, dotted):
+        """Whether a dotted prefix is a package directory without an __init__ of its own (namespace package)."""
+        p = dotted.strip("/").replace(".", "/")
+        return self.once(("pyd", os.path.dirname(f), p), lambda: any(
+            x == q or x.startswith(q + "/") for d in self.up(f) for q in [f"{d}/{p}" if d else p] for x in self.dirs))
+
+    def name(self, f, ident):
+        """A bare identifier as `f` sees it."""
+        v = self.alias(f, ident)
+        if v:
+            return v
+        if ident in self.meta(f).get("aliases", {}):
+            return None
+        v = self.member(self.key(f), ident)
+        if v:
+            return v
+        if f.endswith(".go"):
+            for spec in self.meta(f).get("aliases", {}).values():         # package name differs from its directory
+                d = self.go_dir(spec)
+                if d is not None and any(self.meta(x).get("pkg") == ident for x in self.dirs[d][:1]):
+                    return ("pkg", d)
+            return EXT if ident in GO_BUILTIN else None
+        return EXT if ident in PY_BUILTIN and f.endswith(".py") else None
+
+    # ── types ──
+    def named(self, f, txt):
+        """The named type behind a type's text: pointers, optionals and generics stripped."""
+        def find():
+            t = txt.strip().strip("\"'").strip()
+            if f.endswith(".py"):
+                t = re.sub(r"\s*\|\s*None\b|\bNone\s*\|\s*", "", t)
+                m = re.match(r"^(?:typing\.)?(?:Optional|Annotated|Type|type|ClassVar|Final|AsyncIterator|Iterator|Generator|AsyncGenerator|Awaitable)\[(.*)\]$", t, re.S)
+                if m:
+                    return self.named(f, split_top(m.group(1))[0])
+            elif not f.endswith(".go"):
+                t = re.sub(r"\s*\|\s*(?:null|undefined)\b", "", t)
+                m = re.match(r"^(?:Promise|Partial|Readonly|Required|Awaited)<(.*)>$", t, re.S)
+                if m:
+                    return self.named(f, m.group(1))
+            t = re.sub(r"[\[<].*$", "", t.lstrip("*& "), flags=re.S) if not t.lstrip("*& ").startswith(("[", "map[")) else ""
+            if not re.fullmatch(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*", t):
+                return EXT if txt.lstrip("*").startswith(("[", "map[", "chan ", "func(", "<-")) else None
+            p = t.split(".")
+            v = self.name(f, p[0])
+            for x in p[1:]:
+                v = self.member(v[1], x) if v and v[0] == "pkg" else v if v == EXT else None
+            if v is None and f.endswith(".go") and len(p) == 1 and self.has_methods(self.key(f), t):
+                return ("type", self.key(f), t)
+            return v if v and v[0] in ("type", "ext") else None
+        return self.once(("named", f, txt), find)
+
+    def members(self):
+        """({(scope, type): {member}}, {member: {(scope, type)}}) for every `Type.member` symbol."""
+        def find():
+            of, by = {}, {}
+            for f, n in self.g.q("SELECT file, name FROM nodes WHERE kind='symbol' AND name LIKE '%.%'"):
+                t, _d, m = n.rpartition(".")
+                k = (self.key(f), t)
+                of.setdefault(k, set()).add(m)
+                by.setdefault(m, set()).add(k)
+            return of, by
+        return self.once("members", find)
+
+    def has_methods(self, key, t):
+        return (key, t) in self.members()[0]
+
+    def tnode(self, key, name):
+        s = [x for x in self.syms(key, name) if x.get("symkind") in ("class", "struct", "interface", "type")]
+        return s[0] if s else None
+
+    def method(self, key, name, m, seen=()):
+        """("func", node) | ("iface", key, type, method) | EXT (an outside base may define it) | None."""
+        s = self.syms(key, f"{name}.{m}")
+        if s:
+            return ("func", s[0])
+        n = self.tnode(key, name)
+        if not n or (key, name) in seen:
+            return None
+        if m in n.get("methods", {}):
+            return ("iface", key, name, m)
+        outside = None
+        for b in n.get("embeds", []):
+            v = self.named(n["file"], b)
+            if v and v[0] == "type":
+                r = self.method(v[1], v[2], m, tuple(seen) + ((key, name),))
+                if r and r != EXT:
+                    return r
+                outside = outside or r
+            else:
+                outside = EXT
+        return outside
+
+    def field(self, key, name, fl, seen=()):
+        n = self.tnode(key, name)
+        if not n or (key, name) in seen:
+            return None
+        if fl in n.get("fields", {}):
+            return self.walk(n["file"], n["fields"][fl])
+        for b in n.get("embeds", []):
+            v = self.named(n["file"], b)
+            if v and v[0] == "type":
+                if v[2] == fl:
+                    return v
+                r = self.field(v[1], v[2], fl, tuple(seen) + ((key, name),))
+                if r:
+                    return r
+            elif b.split(".")[-1] == fl:
+                return EXT
+        return None
+
+    def walk(self, f, path):
+        return self.once(("walk", self.key(f) if path.startswith("(") and not f.endswith(".go") else f, path), lambda: self._walk(f, path))
+
+    def _walk(self, f, path):
+        if path.startswith("?"):
+            return None
+        if path.startswith("("):
+            e = close_at(path, 0)
+            v, i = ("expr", f, path[1:e - 1]), e
+        else:
+            m = IDENT_RE.match(path)
+            v, i = (self.name(f, m.group(0)), m.end()) if m else (None, 0)
+        while i < len(path) and v:
+            if v == EXT:
+                return EXT
+            if path.startswith("()", i):
+                i += 2
+                if v[0] == "func":
+                    v = self.walk(v[1]["file"], v[1]["ret"]) if v[1].get("ret") else None
+                elif v[0] == "iface":
+                    n = self.tnode(v[1], v[2])
+                    r = (n.get("methods", {}).get(v[3]) or [0, None, None])[2]
+                    v = ("expr", n["file"], r) if r else None
+                elif v[0] == "expr":
+                    v = None
+            elif path.startswith("[]", i):
+                i += 2
+                v = self.elem(v)
+            elif path[i] == ".":
+                m = IDENT_RE.match(path, i + 1)
+                if not m:
+                    return None
+                i = m.end()
+                v = self.dot(v, m.group(0), path.startswith("()", i))
+            else:
+                return None
+        return v
+
+    def elem(self, v):
+        if v[0] == "type":
+            n = self.tnode(v[1], v[2])
+            return self.elem(("expr", n["file"], n["under"])) if n and n.get("under", "").startswith(("[", "map[")) else None
+        if v[0] != "expr":
+            return None
+        t = v[2].strip().strip("\"'").lstrip("*")
+        m = re.match(r"^(?:\[\w*\]|map\[[^\]]*\]|\.\.\.|<-chan |chan )(.+)$", t, re.S) if v[1].endswith(".go") else \
+            re.match(r"^(?:typing\.)?(?:[Ll]ist|[Ss]et|[Ii]terable|Sequence|[Tt]uple|Iterator|Array)[\[<](.+)[\]>]$|^(.+)\[\]$", t, re.S)
+        if m:
+            return ("expr", v[1], (split_top(m.group(1))[0] if m.group(1) else m.group(2)))
+        m = re.match(r"^(?:typing\.)?(?:[Dd]ict|Mapping|Record|Map)[\[<](.+)[\]>]$", t, re.S)
+        return ("expr", v[1], split_top(m.group(1))[-1]) if m else None
+
+    def dot(self, v, name, called=False):
+        if v[0] == "pkg":
+            return self.member(v[1], name)
+        if v[0] == "ns":
+            f = self.py_file("", f"{v[1]}.{name}") or self.py_file(next(iter(self.files), ""), f"{v[1]}.{name}")
+            return ("pkg", f) if f else ("ns", f"{v[1]}.{name}")
+        if v[0] == "expr":
+            v = self.named(v[1], v[2])
+            if not v or v == EXT:
+                return v
+        if v[0] != "type":
+            return None
+        return (self.method(v[1], v[2], name) if called else None) or self.field(v[1], v[2], name) or self.method(v[1], v[2], name)
+
+    # ── interfaces ──
+    def method_set(self, key, name, depth=0):
+        """{method: signature or None} of a type, with what it embeds."""
+        def find():
+            out = {}
+            n = self.tnode(key, name)
+            if n and depth < 6:
+                for b in n.get("embeds", []):
+                    v = self.named(n["file"], b)
+                    if v and v[0] == "type":
+                        out.update(self.method_set(v[1], v[2], depth + 1) or {})
+                out.update({m: x[1] for m, x in n.get("methods", {}).items()})
+            for m in self.members()[0].get((key, name), ()):
+                r = self.syms(key, f"{name}.{m}")
+                out[m] = r[0].get("sig") if r else None
+            return out
+        return self.once(("mset", key, name), find)
+
+    def is_iface(self, key, name):
+        n = self.tnode(key, name)
+        return bool(n and (n.get("symkind") == "interface" or n.get("methods") or any(b.split(".")[-1] == "Protocol" for b in n.get("embeds", []))))
+
+    def bases(self, key, name, depth=0):
+        n = self.tnode(key, name)
+        out = set()
+        for b in (n or {}).get("embeds", []):
+            v = self.named(n["file"], b)
+            if v and v[0] == "type" and depth < 8:
+                out |= {(v[1], v[2])} | self.bases(v[1], v[2], depth + 1)
+        return out
+
+    def satisfies(self, key, name, ikey, iname):
+        def find():
+            if (ikey, iname) in self.bases(key, name):
+                return True
+            n = self.tnode(ikey, iname)
+            if not n or n.get("lang") in ("ts", "js") or not self.is_iface(ikey, iname):
+                return False
+            want, have = self.method_set(ikey, iname), self.method_set(key, name)
+            return bool(want) and all(m in have and (not s or not have[m] or s == have[m]) for m, s in want.items())
+        return self.once(("sat", key, name, ikey, iname), find)
+
+    def implementers(self, key, name):
+        want = self.method_set(key, name)
+        if not want:
+            return []
+        out = set()
+        for m in sorted(want)[:1]:
+            for t in self.members()[1].get(m, ()):
+                if t != (key, name) and self.satisfies(*t, key, name):
+                    out.add(t)
+        return sorted(out)
+
+    # ── the verdict ──
+    def reaches(self, e, sym):
+        """"" = resolved, "I" text = through interface/base I, "?" = the name matches but the receiver is unknown, None = no."""
+        f, q = e["file"], e.get("q") or ""
+        lang, slang = self.lang(f), self.lang(sym["file"])
+        if (lang == "js") != (slang == "js"):
+            lang, slang = lang.replace("js", "ts") if lang else lang, slang.replace("js", "ts") if slang else slang
+        if lang != slang:
+            return None
+        if lang not in RESOLVED_LANGS:
+            return "?"
+        parts, simple = sym["name"].split("."), sym.get("simple") or sym["name"].split(".")[-1]
+        skey = self.key(sym["file"])
+        cls = ".".join(parts[:-1])
+        is_method = len(parts) > 1 and (sym.get("symkind") == "imethod" or bool(self.syms(skey, cls)) and self.tnode(skey, cls) is not None
+                                        or slang == "go")
+        if q == "" or q.startswith("="):
+            if len(parts) > 1:
+                return "" if not is_method and f == sym["file"] else None        # a nested function: its own file only
+            v = self.name(f, q[1:] or simple)
+            if v is None:
+                stars = self.meta(f).get("stars", [])
+                return "?" if stars and any(self.module(f, s) is None for s in stars) and lang == "py" else None
+            return "" if self.same(v, sym) else None
+        root = self.walk(f, q)
+        if not is_method:
+            if root and root[0] in ("pkg", "ns"):
+                return "" if self.same(self.dot(root, simple), sym) else None
+            return "" if len(parts) > 1 and root and root[0] == "type" and self.same(self.member(skey, parts[0]), sym) else None
+        if root is None:
+            return "?"
+        if root[0] == "expr":
+            root = self.named(root[1], root[2])
+            if root is None:
+                return "?"
+        if root == EXT or root[0] != "type":
+            return None
+        hit = self.method(root[1], root[2], simple)
+        if sym.get("symkind") == "imethod":
+            same_i = hit and hit[0] == "iface" and (hit[1], hit[2]) == (skey, cls)
+            return "" if same_i else None
+        if hit and hit[0] == "func":
+            if hit[1]["id"] == sym["id"]:
+                return ""
+            return root[2] if (root[1], root[2]) in self.bases(skey, cls) and slang != "go" else None
+        if hit and hit[0] == "iface":
+            if not self.satisfies(skey, cls, hit[1], hit[2]):
+                return None
+            others = len([1 for t in self.implementers(hit[1], hit[2]) if not (self.tnode(*t) or {}).get("test")]) - 1
+            return f"interface {hit[2]}" + (f", which {others} other type(s) also implement" if others > 0 else "")
+        if hit is None and self.field(root[1], root[2], simple) is not None:
+            return None                                                             # a function-typed field
+        return "?" if hit == EXT or slang != "go" and hit is None else None
+
+    def same(self, v, sym):
+        if not v:
+            return False
+        if v[0] == "func":
+            return v[1]["id"] == sym["id"]
+        return v[0] == "type" and v[1] == self.key(sym["file"]) and v[2] == sym["name"]
+
+    def callees(self, sym):
+        """Resolved in-repo calls a symbol makes: [(line, node, via)]; an interface call lists its implementations."""
+        out = []
+        for e in self.g.edges("src=? AND rel='calls' ORDER BY line", sym["id"]):
+            f, q, simple = e["file"], e.get("q") or "", e["dst"][5:]
+            if self.lang(f) not in RESOLVED_LANGS:
+                continue
+            v = self.name(f, q[1:] or simple) if q == "" or q.startswith("=") else None
+            if v is None and q and not q.startswith("="):
+                r = self.walk(f, q)
+                v = self.dot(r, simple, True) if r and r != EXT else None
+            if not v:
+                continue
+            if v[0] == "func":
+                out.append((e["line"], v[1], ""))
+            elif v[0] == "iface":
+                for (k, t) in self.implementers(v[1], v[2]):
+                    m = self.method(k, t, v[3])
+                    if m and m[0] == "func":
+                        out.append((e["line"], m[1], v[2]))
+        return out
+
+
+def resolver(g):
+    if "resolver" not in g.cache:
+        g.cache["resolver"] = Resolver(g)
+    return g.cache["resolver"]
+
+
+def call_sites(g, sym, refs=True):
+    """[{caller node, lines, via, how}] for one symbol; how: "" resolved · "?" the name matches, receiver type unknown."""
+    c = g.cache.setdefault("sites", {})
+    if (sym["id"], refs) in c:
+        return c[(sym["id"], refs)]
     simple = sym.get("simple") or sym["name"].split(".")[-1]
-    c = g.cache.setdefault("callers", {})
-    if simple not in c:
-        c[simple] = g.nodes("kind='symbol' AND id IN (SELECT src FROM edges WHERE rel='calls' AND dst=?) ORDER BY file, line", f"name:{simple}")
-    return [x for x in c[simple] if x["id"] != sym["id"]]
+    raw = g.cache.setdefault("callsraw", {})
+    if simple not in raw:
+        raw[simple] = g.edges("rel IN ('calls','refs') AND dst=? ORDER BY file, line", f"name:{simple}")
+    R, by = resolver(g), {}
+    for e in raw[simple]:
+        if e["src"] == sym["id"] or (e["rel"] == "refs" and not refs):
+            continue
+        v = R.reaches(e, sym)
+        if v is None or (v == "?" and e["rel"] == "refs"):
+            continue
+        d = by.setdefault((e["src"], v == "?"), {"src": e["src"], "file": e["file"], "lines": [], "via": set(), "how": "?" if v == "?" else "", "ref": True})
+        if e["line"] not in d["lines"]:
+            d["lines"].append(e["line"])
+        if v and v != "?":
+            d["via"].add(v)
+        d["ref"] = d["ref"] and e["rel"] == "refs"
+    solid = {s for (s, maybe) in by if not maybe}
+    out = [d for (s, maybe), d in by.items() if not (maybe and s in solid)]
+    nodes = g.cache.setdefault("nodebyid", {})
+    for d in out:
+        if d["src"] not in nodes:
+            n = g.nodes("id=? ORDER BY line LIMIT 1", d["src"])
+            nodes[d["src"]] = n[0] if n else {"id": d["src"], "file": d["file"], "name": d["file"], "line": d["lines"][0], "end_line": d["lines"][0]}
+        d["node"] = nodes[d["src"]]
+        d["test"] = bool(d["node"].get("test"))
+    c[(sym["id"], refs)] = sorted(out, key=lambda d: (d["file"], d["lines"][0]))
+    return c[(sym["id"], refs)]
+
+
+def site_str(d):
+    n = d["node"]
+    who = n["name"] if n.get("kind") == "symbol" else "(top level)"
+    tag = (f" (via {'; '.join(sorted(d['via']))})" if d["via"] else "") + (" (passed as a value)" if d["ref"] else "")
+    return f"{d['file']}:{','.join(str(x) for x in d['lines'])} {who}{tag}"
+
+
+def callers_of(g, sym, maybe=True):
+    """Caller symbols (and files, for top-level calls). Name-only matches come last and only when `maybe`."""
+    ds = [d for d in call_sites(g, sym) if maybe or not d["how"]]
+    return [d["node"] for d in sorted(ds, key=lambda d: d["how"])]
 
 
 def importers_of(g, file):
-    """Files whose import strings resolve to `file`'s package/module (Go package dir, relative TS/JS, Python dotted)."""
+    """Files that import `file`'s module or package (Go: also the files of the same package)."""
     c = g.cache.setdefault("importers", {})
     if file not in c:
         c[file] = _importers_of(g, file)
     return c[file]
 
 
-def _rel_imports(g, lang):
-    """[(importing file, resolved target stem)] for relative TS/JS imports — computed once per query."""
-    key = f"relimp:{lang}"
-    if key not in g.cache:
-        out = []
-        for e in g.edges("rel='imports' AND dst LIKE ?", f"imp:{lang}:.%"):
-            spec_ = e["dst"].split(":", 2)[2]
-            out.append((e["file"], os.path.normpath(os.path.join(os.path.dirname(e["file"]), spec_)).replace(os.sep, "/")))
-        g.cache[key] = out
-    return g.cache[key]
+def import_index(g):
+    """{imported file (Go: directory): {importing files}} for the whole repo, computed once per query."""
+    if "impidx" not in g.cache:
+        R, out = resolver(g), {}
+        for e in g.edges("rel='imports'"):
+            lang, spec_ = e["dst"].split(":", 2)[1:]
+            t = R.go_dir(spec_) if lang == "go" else R.py_file(e["file"], spec_) if lang == "py" else \
+                R.ts_file(e["file"], spec_) if lang in ("ts", "js") else None
+            if t is not None:
+                out.setdefault(t, set()).add(e["file"])
+        g.cache["impidx"] = out
+    return g.cache["impidx"]
 
 
 def _importers_of(g, file):
-    lang = CODE_EXT.get(os.path.splitext(file)[1])
     d = os.path.dirname(file)
-    keys = set()
-    if lang == "go":
-        gm = read_text(os.path.join(g.root, "go.mod"))
-        m = re.search(r"^module\s+(\S+)", gm, re.M)
-        if m:
-            keys.add(f"imp:go:{m.group(1)}/{d}" if d else f"imp:go:{m.group(1)}")
-    elif lang == "py":
-        mod = os.path.splitext(file)[0].replace("/", ".")
-        keys.add(f"imp:py:{mod}")
-        for pre in ("src.", "app."):
-            if mod.startswith(pre):
-                keys.add(f"imp:py:{mod[len(pre):]}")
-    out = set()
-    if keys:
-        for e in g.edges("rel='imports' AND dst IN (%s)" % ",".join("?" * len(keys)), *sorted(keys)):
-            if e["file"] != file:
-                out.add(e["file"])
-    if lang in ("ts", "js"):
-        stem = os.path.splitext(file)[0]
-        for src, tgt in _rel_imports(g, lang):
-            if tgt in (stem, stem.rsplit("/index", 1)[0]) and src != file:
-                out.add(src)
-    if lang == "go":   # same-package files see each other without imports
-        for f in g.q("SELECT path FROM files WHERE path LIKE ? AND kind IN ('code','test')", (d + "/%") if d else "%"):
-            if os.path.dirname(f[0]) == d and f[0] != file and f[0].endswith(".go"):
-                out.add(f[0])
-    return sorted(out)
+    if file.endswith(".go"):                       # same-package files see each other without imports
+        out = set(import_index(g).get(d, ())) | {f for f in resolver(g).dirs.get(d, ()) if f.endswith(".go")}
+    else:
+        out = set(import_index(g).get(file, ()))
+    return sorted(out - {file})
 
 
 def endpoints_of_symbol(g, sym):
@@ -2506,6 +4027,8 @@ def endpoints_of_symbol(g, sym):
         for f, attrs in g.q("SELECT file, attrs FROM nodes WHERE kind='symbol'"):
             fs.add((f, json.loads(attrs or "{}").get("simple")))
         g.cache["file_simple"] = fs
+    if sym.get("kind") == "file":
+        return []
     simple = sym.get("simple") or sym["name"].split(".")[-1]
     out = set()
     for f, ep in g.cache["routes"].get(simple, ()):
@@ -2544,6 +4067,31 @@ def reqs_of_tcs(g, tcs):
     return sorted(out)
 
 
+def iface_methods(g, t):
+    """`Iface.Method` has no definition of its own: a symbol made from the interface's method list."""
+    if t.count(".") < 1:
+        return []
+    cls, m = t.rsplit(".", 1)
+    out = []
+    for n in g.nodes("kind='symbol' AND name=? ORDER BY file", cls.split(".")[-1]):
+        if m in (n.get("methods") or {}):
+            ln = n["methods"][m][0]
+            out.append({**{k: n.get(k) for k in ("kind", "file", "phase", "test")}, "id": f"sym:{n['file']}#{n['name']}.{m}",
+                        "name": f"{n['name']}.{m}", "simple": m, "symkind": "imethod", "line": ln, "end_line": ln})
+    return out
+
+
+def qualified(g, t):
+    """`pkg.Func`, `module.func` or `pkg.Type.Method`: the name, in the package or module the prefix names."""
+    p = t.split(".")
+    for k in range(1, len(p)):
+        rows = [s for s in g.nodes("kind='symbol' AND name=? ORDER BY file", ".".join(p[k:]))
+                if (os.path.dirname(s["file"]) if s["file"].endswith(".go") else os.path.splitext(s["file"])[0]).endswith("/".join(p[:k]))]
+        if rows:
+            return rows
+    return []
+
+
 def resolve_target(g, target):
     """file path | sym id | Qual.name | name → (kind, [nodes])."""
     t = target.strip()
@@ -2553,36 +4101,65 @@ def resolve_target(g, target):
         return "file", [{"id": f"file:{t}", "file": t, "name": t}]
     if "#" in t:
         return "symbol", g.nodes("id=?", f"sym:{t}")
-    syms = g.nodes("kind='symbol' AND name=? ORDER BY file", t) or \
+    syms = g.nodes("kind='symbol' AND name=? ORDER BY file", t) or iface_methods(g, t) or qualified(g, t) or \
         [s for s in g.nodes("kind='symbol' AND id LIKE ? ORDER BY file", f"%#%{t.split('.')[-1]}") if s.get("simple") == t.split(".")[-1]]
     return "symbol", syms
 
 
-def impact_of(g, syms, files, depth=3):
-    seen, frontier = {s["id"]: s for s in syms}, list(syms)
+def impact_of(g, syms, files, depth=3, whole_file=True):
+    """Resolved callers hop by hop. Name-only matches (receiver type unknown) are followed too, but reported apart: they
+    widen the tests to run, never the list of what is known to be affected."""
+    start = {s["id"] for s in syms}
+    seen, solid, hops, frontier = {s["id"]: s for s in syms}, set(start), [], [(s, True) for s in syms]
+    maybe = {}
     for _ in range(depth):
-        nxt = []
-        for s in frontier:
-            for c in callers_of(g, s):
-                if c["id"] not in seen:
-                    seen[c["id"]] = c
-                    nxt.append(c)
-        frontier = nxt
+        nxt, rows = {}, {}
+        for s, sure in frontier:
+            if s.get("kind") == "file":
+                continue
+            for d in call_sites(g, s):
+                ok, n = sure and not d["how"], d["node"]
+                if ok and n["id"] not in solid:
+                    solid.add(n["id"])
+                    seen[n["id"]] = n
+                    maybe.pop(n["id"], None)
+                    nxt[n["id"]] = (n, True)
+                    rows[n["id"]] = f"{site_str(d)} → {s['name']}"
+                elif not ok and n["id"] not in seen:
+                    seen[n["id"]] = n
+                    maybe[n["id"]] = n
+                    nxt.setdefault(n["id"], (n, False))
+        hops.append([(seen[k], v) for k, v in rows.items()])
+        frontier = list(nxt.values())
     importer_files = set()
     for f in files:
         importer_files |= set(importers_of(g, f))
-    eps = sorted({e for s in seen.values() for e in endpoints_of_symbol(g, s)})
+    known = [seen[i] for i in sorted(solid)]
+    is_test = lambda f: bool(g.q("SELECT 1 FROM files WHERE path=? AND kind='test'", f))
+    eps = sorted({e for s in known for e in endpoints_of_symbol(g, s)})
+    more = sorted({e for s in maybe.values() for e in endpoints_of_symbol(g, s)} - set(eps))
     screens = sorted({e["src"] for ep in eps for e in g.edges("rel='binds' AND dst=?", ep)})
     fe = sorted({e["src"] for ep in eps for e in g.edges("rel='calls_endpoint' AND dst=?", ep)})
-    test_files = sorted({s["file"] for s in seen.values() if s.get("test")} |
-                        {f for f in importer_files if g.q("SELECT 1 FROM files WHERE path=? AND kind='test'", f)} |
-                        {f for f in files if g.q("SELECT 1 FROM files WHERE path=? AND kind='test'", f)})
+    direct = sorted({s["file"] for s in seen.values() if s.get("test")})      # tests that call it come first, then tests that import it
+    beside = {os.path.dirname(f) for f in files}
+    importing = {f for f in list(importer_files) + list(files) if is_test(f)} - set(direct)
+    test_files = direct + sorted(f for f in importing if whole_file or os.path.dirname(f) in beside and not f.endswith(".go"))
     tcs = tc_of_tests(g, test_files)
-    tables = sorted({e["dst"][6:] for s in seen.values() for e in g.edges("src=? AND rel IN ('reads','writes')", s["id"])})
-    return {"changed": sorted(s["id"] for s in syms), "affected_symbols": sorted(set(seen) - {s["id"] for s in syms}),
-            "importer_files": sorted(importer_files), "endpoints": [e[3:] for e in eps], "tables": tables,
-            "screens_binding": screens, "frontend_callers": fe, "tests_to_run": test_files, "tc_ids": tcs,
-            "requirements": reqs_of_tcs(g, tcs), "confidence": "regex rung: calls resolve by name"}
+    made = {r[0] for r in g.q("SELECT DISTINCT dst FROM edges WHERE rel IN ('creates','maps_table')")}
+    tables = sorted({e["dst"][6:] for s in known for e in g.edges("src=? AND rel IN ('reads','writes')", s["id"]) if not made or e["dst"] in made})
+    out = {"changed": sorted(start)}
+    for i, h in enumerate(hops, 1):
+        prod = [v for n, v in h if not n.get("test")]
+        if prod or i == 1:
+            out[f"hop_{i}"] = prod
+    out.update({"affected_symbols": len(solid) - len(start), "endpoints": [e[3:] for e in eps],
+                "tables": tables, "screens_binding": screens, "frontend_callers": fe, "tests_calling_it": len(direct), "tests_to_run": test_files, "tc_ids": tcs,
+                "requirements": reqs_of_tcs(g, tcs), **({"importer_files": sorted(f for f in importer_files if f not in test_files)} if whole_file else
+                   {"files_importing_its_module": len(importer_files), "tests_importing_its_module": len(importing)})})
+    if maybe:
+        out["possible_only"] = {"symbols": len(maybe), "nearest": [f"{n['file']}:{n['line']} {n['name']}" for n in maybe.values() if not n.get("test") and n.get("kind") == "symbol"][:8],
+                                "endpoints": [e[3:] for e in more][:8], "why": "same method name, receiver type not visible to the index"}
+    return out
 
 
 def cmd_impact(g, a):
@@ -2592,7 +4169,105 @@ def cmd_impact(g, a):
     if kind == "file":
         syms = g.nodes("kind='symbol' AND file=? ORDER BY line", ns[0]["file"])
         return {"target": a.target, **impact_of(g, syms, [ns[0]["file"]])}
-    return {"target": a.target, **impact_of(g, ns, sorted({s["file"] for s in ns}))}
+    return {"target": a.target, **impact_of(g, ns, sorted({s["file"] for s in ns}), whole_file=False)}
+
+
+def type_refs(g, s):
+    """Lines that name a type, in the files that can see it."""
+    R, name, out = resolver(g), s["name"], []
+    files = set(importers_of(g, s["file"])) | {s["file"]}
+    for f in sorted(files):
+        lang = CODE_EXT.get(os.path.splitext(f)[1])
+        t = blank(lang, read_text(os.path.join(g.root, f)))
+        same = R.key(f) == R.key(s["file"])
+        rx = re.compile((r"(?<![\w.])" if same or lang != "go" else r"(?<=\.)") + re.escape(name) + r"\b")
+        ls = [i for i, l in enumerate(t.split("\n"), 1) if rx.search(l) and not (f == s["file"] and i == s["line"])]
+        if ls:
+            out.append(f"{f}:{','.join(map(str, ls[:12]))}" + (f" (+{len(ls) - 12})" if len(ls) > 12 else ""))
+    return out
+
+
+def symbol_consumers(g, s):
+    ds = call_sites(g, s)
+    sure, maybe = [d for d in ds if not d["how"]], [d for d in ds if d["how"]]
+    eps = endpoints_of_symbol(g, s)
+    row = {"symbol": s["id"], "span": f"{s['file']}:{s['line']}-{s['end_line']}",
+           "callers": [site_str(d) for d in sure if not d["test"]], "test_callers": [site_str(d) for d in sure if d["test"]]}
+    if s.get("symkind") in ("class", "struct", "interface", "type"):
+        R = resolver(g)
+        key = R.key(s["file"])
+        if R.is_iface(key, s["name"]):
+            row["implemented_by"] = [f"{(R.tnode(*t) or {}).get('file', t[0])}#{t[1]}" for t in R.implementers(key, s["name"])]
+            row["method_calls"] = [f"{m['simple']}: " + ("; ".join(site_str(d) for d in call_sites(g, m) if not d["how"] and not d["test"]) or "none")
+                                   for n in sorted(s.get("methods") or {}) for m in iface_methods(g, f"{s['name']}.{n}") if m["file"] == s["file"]]
+        row["named_at"] = type_refs(g, s)
+    if maybe:
+        row["possible_callers"] = [site_str(d) for d in maybe]
+        row["possible_note"] = "same method name, receiver type not visible to the index: check these before counting them"
+    fe = sorted({x["src"] for e in eps for x in g.edges("rel='calls_endpoint' AND dst=?", e)})
+    scr = sorted({x["src"] for e in eps for x in g.edges("rel='binds' AND dst=?", e)})
+    row.update({k: v for k, v in (("endpoints", [e[3:] for e in eps]), ("frontend_callers", fe), ("screen_bindings", scr)) if v})
+    if CODE_EXT.get(os.path.splitext(s["file"])[1]) not in RESOLVED_LANGS:
+        row["confidence"] = "name"
+    return row
+
+
+def flow_of(g, sym, depth=5, budget=60):
+    """The calls a symbol makes, downward to the tables: branches that reach a table in full, the rest by name."""
+    R, seen = resolver(g), set()
+
+    def tables(n):
+        out = []
+        for e in g.edges("src=? AND rel IN ('reads','writes') ORDER BY line", n["id"]):
+            x = f"{e['rel']} {e['dst'][6:]}:{e['line']}"
+            if g.q("SELECT 1 FROM edges WHERE dst=? AND rel IN ('creates','maps_table') LIMIT 1", e["dst"]) and x not in out:
+                out.append(x)
+        return out
+
+    def visit(n, d):
+        seen.add(n["id"])
+        kids, plain, got = [], [], tables(n)
+        for (ln, c, via) in R.callees(n) if d < depth else []:
+            if c["id"] in seen or c.get("test") and not n.get("test"):
+                continue
+            sub = visit(c, d + 1)
+            (kids if sub[1] else plain).append((ln, c, via, sub))
+        return kids, bool(got or kids), got, plain
+
+    lines = []
+
+    def show(n, v, d, at, via):
+        if len(lines) >= budget:
+            return
+        lines.append("  " * d + f"{n['name']} {n['file']}:{n['line']}-{n['end_line']}" + (f" (called at line {at}{', via ' + via if via else ''})" if at else "")
+                     + (f" [{', '.join(v[2])}]" if v[2] else ""))
+        if v[3] and d < 3:
+            lines.append("  " * (d + 1) + "also calls: " + ", ".join(f"{c['name']}:{ln}" for ln, c, _v, _s in v[3][:12]) + (" …" if len(v[3]) > 12 else ""))
+        for (ln, c, vi, sub) in v[0]:
+            show(c, sub, d + 1, ln, vi)
+
+    show(sym, visit(sym, 0), 0, None, "")
+    return lines
+
+
+def cmd_flow(g, a):
+    """Route → handler → … → tables, or the same downward from any symbol."""
+    t = a.target.strip()
+    m = re.match(r"^(GET|POST|PUT|PATCH|DELETE)\s+(/\S*)$", t, re.I)
+    if m:
+        hs = handlers_for(g, ep_id(m.group(1), m.group(2)))
+        if not hs:
+            return {"target": t, "error": "no route found"}
+        out = []
+        for h in hs[:3]:
+            n = g.nodes("id=?", h["handler"]) if h.get("span") else []
+            out.append({"route_at": h["route_at"], "handler": h["handler"], "flow": flow_of(g, n[0]) if n else []})
+        return {"target": t, "flows": out}
+    kind, ns = resolve_target(g, t)
+    ns = [n for n in ns if n.get("kind") == "symbol"]
+    if kind == "file" or not ns:
+        return {"target": t, "error": "give a symbol or \"METHOD /path\""}
+    return {"target": t, "matches": len(ns), "flows": [{"flow": flow_of(g, n)} for n in ns[:3]]}
 
 
 def consumers_one(g, target):
@@ -2620,14 +4295,7 @@ def consumers_one(g, target):
         if kind == "file":
             out.append({"file": s["file"], "importers": importers_of(g, s["file"])})
             continue
-        eps = endpoints_of_symbol(g, s)
-        out.append({"symbol": s["id"], "span": f"{s['file']}:{s['line']}-{s['end_line']}",
-                    "callers": [f"{c['id']} ({c['file']}:{c['line']})" for c in callers_of(g, s)],
-                    "importers_of_file": importers_of(g, s["file"]),
-                    "endpoints": [e[3:] for e in eps],
-                    "frontend_callers": sorted({x["src"] for e in eps for x in g.edges("rel='calls_endpoint' AND dst=?", e)}),
-                    "screen_bindings": sorted({x["src"] for e in eps for x in g.edges("rel='binds' AND dst=?", e)}),
-                    "confidence": "name" if len(ns) > 1 else "regex"})
+        out.append(symbol_consumers(g, s))
     return {"target": t, "matches": len(ns), "consumers": out}
 
 
@@ -2672,6 +4340,8 @@ def cmd_consumers(g, a):
     if not a.changed_since:
         if not a.target:
             return {"error": "give a target or --changed-since SHA"}
+        if ";" in a.target:                                # several names in one call, like find
+            return {x: consumers_one(g, x) for x in [x.strip() for x in a.target.split(";")][:12] if x}
         return consumers_one(g, a.target)
     files, deleted = changed_since(g, a.changed_since)
     if files is None:
@@ -2686,17 +4356,19 @@ def cmd_consumers(g, a):
     for s in syms:
         if re.fullmatch(r"__\w+__", s.get("simple") or ""):
             continue                                  # dunders resolve by name to every class: noise at rung 1
-        ext = [c for c in callers_of(g, s) if c["file"] not in changed_files]
+        ds = [d for d in call_sites(g, s) if d["file"] not in changed_files]
+        ext, poss = [d for d in ds if not d["how"]], [d for d in ds if d["how"]]
         imps = [f for f in importers_of(g, s["file"]) if f not in changed_files]
         eps = endpoints_of_symbol(g, s)
         fe = sorted({x["src"] for e in eps for x in g.edges("rel='calls_endpoint' AND dst=?", e)})
         scr = sorted({x["src"] for e in eps for x in g.edges("rel='binds' AND dst=?", e)})
-        if not (ext or eps or fe or scr):
+        if not (ext or poss or eps or fe or scr):
             continue
         rows.append({"changed": s["id"], "span": f"{s['file']}:{s['line']}-{s['end_line']}",
                      "existed_at_base": s["name"] in old_defs.get(s["file"], set()),
                      "file_in_gated_phase": phase_introduced(g, s["file"]), "endpoints": [e[3:] for e in eps],
-                     "external_callers": [f"{c['id']} ({c['file']}:{c['line']})" for c in ext][:15],
+                     "external_callers": [site_str(d) for d in ext][:15],
+                     **({"possible_callers": [site_str(d) for d in poss][:8]} if poss else {}),
                      "importer_files_outside_change": imps[:15], "frontend_callers": fe, "screen_bindings": scr})
     contracts = []
     for f in sorted(files):
@@ -2706,7 +4378,7 @@ def cmd_consumers(g, a):
     rows.sort(key=lambda r: (not r["existed_at_base"], -(len(r["external_callers"]) + len(r["endpoints"]) + len(r["frontend_callers"]))))
     return {"since": a.changed_since, "changed_files": len(files), "deleted_files": deleted, "changed_symbols": len(syms),
             "with_consumers": rows, "migrations_touch_tables": [consumers_one(g, f"table:{t}") for t in tables][:10],
-            "note": "callers resolve by NAME (rung 1): confirm each with the language server before calling it breaking."}
+            "note": "external_callers are resolved through imports and types; possible_callers match by method name only: check them."}
 
 
 def cmd_diff_context(g, a):
@@ -3016,9 +4688,10 @@ def cmd_stats(g, a):
 # ═══════════════════════════════════════════════════════════════════════════════════════════════
 GRAPH_POLICY_FILE = os.path.join("agent_state", "config", "graph-policy.json")
 # The shipped default, decided by measurement (scripts/eval-question-tokens.py, docs/evals/graph-find/README.md):
-# on a 21-question A/B (rera, claude-opus-5-5, 2 reps) find/status RAISED the median tokens per question by 32% at
-# equal accuracy, missing the >=20% saving bar, so the capability ships OFF; a project opts in with
-# `sdlc-graph.py interactive on` (or SDLC_GRAPH_INTERACTIVE=1).
+# on a 21-question A/B (bigapp, claude-opus-5-5, 2 reps) find/status RAISED the median tokens per question by 32% at
+# equal accuracy, missing the >=20% saving bar, so `status` ships OFF; a project opts in with
+# `sdlc-graph.py interactive on` (or SDLC_GRAPH_INTERACTIVE=1). `find` is ON unless switched off: that A/B measured the main
+# session's one-off questions, while half of a planning run's index misses were agents grepping the documents for lack of it.
 INTERACTIVE_DEFAULT = False
 INTERACTIVE_RC = 5          # distinct exit code: "the capability is switched off, explore normally"
 INTERACTIVE_CMDS = ("find", "ask", "status")
@@ -3059,7 +4732,7 @@ def cmd_interactive(root, a):
             json.dump(doc, f, indent=2)
             f.write("\n")
     on, src = interactive_policy(root)
-    return {"_line": f"interactive graph (find/status): {'on' if on else 'off'} — from {src}; default {'on' if INTERACTIVE_DEFAULT else 'off'}; "
+    return {"_line": f"interactive graph (find/status): {'on' if on else 'off'} — from {src}; default: find on, status off; "
                      f"pipeline commands are unaffected", "_rc": 0}
 
 
@@ -3165,8 +4838,7 @@ def neighbours(g, r):
     elif k == "symbol":
         sym = g.nodes("kind='symbol' AND file=? AND line=? AND name=?", r["file"], r["start"], r["title"])
         if sym:
-            n = len(callers_of(g, sym[0]))
-            out.append(f"{n} caller(s) by name")
+            out.append(f"{len(callers_of(g, sym[0], maybe=False))} caller(s)")
             eps = endpoints_of_symbol(g, sym[0])
             if eps:
                 out.append("serves " + ", ".join(e[3:] for e in eps[:3]))
@@ -3266,7 +4938,7 @@ def exact_lines(g, kind, canon, raw):
         out = []
         for s in ns[:3]:
             eps = endpoints_of_symbol(g, s)
-            out.append(f"{s['name']} {s['file']}:{s['line']}-{s['end_line']} — {len(callers_of(g, s))} caller(s) by name"
+            out.append(f"{s['name']} {s['file']}:{s['line']}-{s['end_line']} — {len(callers_of(g, s, maybe=False))} caller(s)"
                        + (f"; serves {', '.join(e[3:] for e in eps[:3])}" if eps else ""))
         if len(ns) > 3:
             out.append(f"  (+{len(ns) - 3} more definitions named {canon})")
@@ -3346,6 +5018,12 @@ def pick_hits(cands, top, exclude=(), seed=None):
 
 def cmd_find(g, a):
     q = " ".join(a.question).strip()
+    if ";" in q:                                           # several searches in one call
+        out = {}
+        for x in [x.strip() for x in q.split(";") if x.strip()][:8]:
+            r = cmd_find(g, argparse.Namespace(**{**vars(a), "question": [x], "top": min(a.top, 5)}))
+            out[f"find {x}"] = (r.get("exact") or []) + (r.get("hits") or [])
+        return out or {"_line": "sdlc-graph find: nothing between the semicolons", "_rc": 2}
     if not q:
         return {"_line": "sdlc-graph find: give a question, IDs, an endpoint, a file or a symbol", "_rc": 2}
     refs = query_refs(q)
@@ -3579,10 +5257,29 @@ def emit(obj, a):
         print(fit(obj, a.max_tokens * 4, fmt))
 
 
+def default_root():
+    """The checkout a command is about. A developer in its own git worktree means its own code, also when CLAUDE_PROJECT_DIR names the
+    main checkout; each worktree has its own index."""
+    top = d = os.getcwd()
+    while True:
+        if os.path.isfile(os.path.join(d, ".git")):         # a file, not a folder: a linked worktree (or a submodule)
+            try:
+                with open(os.path.join(d, ".git")) as f:
+                    linked = re.search(r"[/\\]worktrees[/\\][^/\\]+\s*$", f.read())
+            except OSError:
+                linked = None
+            if linked:
+                return d
+        if os.path.exists(os.path.join(d, ".git")) or os.path.dirname(d) == d:
+            break
+        d = os.path.dirname(d)
+    return os.environ.get("CLAUDE_PROJECT_DIR") or top
+
+
 def main(argv=None):
     def common(p, top):
         d = (lambda v: v) if top else (lambda v: argparse.SUPPRESS)      # options work before OR after the command
-        p.add_argument("--root", default=d(os.environ.get("CLAUDE_PROJECT_DIR") or "."))
+        p.add_argument("--root", default=d(default_root()))
         p.add_argument("--graph-dir", default=d(None), help="where graph.sqlite/graph.jsonl live (default <root>/agent_state/graph)")
         p.add_argument("--json", action="store_true", default=d(False), help="compact JSON instead of the line format")
         p.add_argument("--max-tokens", type=int, default=d(None), help="output budget in tokens (~4 chars each; default 2000, context 5000)")
@@ -3607,8 +5304,12 @@ def main(argv=None):
     t.add_argument("--spec-only", action="store_true", help="write {id: priority} (incl. range-defined IDs) to --out")
     t.add_argument("--out", help="write the full inventory JSON (tc-inventory.py's shape) here; exit 1 unless PASS")
     c = sub("context"); c.add_argument("--agent", required=True); c.add_argument("--phase", required=True)
+    c = sub("split"); c.add_argument("--phase", required=True); c.add_argument("--tokens", default="80000", help="most spec text per group")
+    c = sub("brief"); c.add_argument("--agents", required=True, help="comma-separated roles"); c.add_argument("--phase", required=True)
+    c.add_argument("--focus", default="", help="the agent's task text: spec files and requirement IDs named in it get full text, the rest a map")
     d = sub("diff-context"); d.add_argument("--base"); d.add_argument("--phase")
     i = sub("impact"); i.add_argument("target")
+    i = sub("flow"); i.add_argument("target")
     cs = sub("consumers"); cs.add_argument("target", nargs="?"); cs.add_argument("--changed-since")
     tr = sub("trace"); tr.add_argument("id")
     o = sub("orphans"); o.add_argument("--phase")
@@ -3642,7 +5343,7 @@ def main(argv=None):
         return res["_rc"]
     if a.cmd in INTERACTIVE_CMDS:              # checked before the graph is opened: a disabled project pays nothing
         on, src = interactive_policy(os.path.abspath(a.root))
-        if not on:
+        if not on and (a.cmd == "status" or not src.startswith("default")):      # find: only an explicit "off" stops it
             print(f"interactive graph disabled ({src}) — explore normally")
             return INTERACTIVE_RC
     if a.cmd == "policy":                       # no graph needed
@@ -3662,11 +5363,11 @@ def main(argv=None):
         if a.cmd == "gate":
             g.build(incremental=False)          # the gate always reads a full rebuild
         elif not a.no_refresh:
-            g.build(incremental=True)
+            g.build(incremental=True, export=False)
     except (sqlite3.Error, OSError) as e:
         print(f"sdlc-graph: GRAPH UNAVAILABLE ({e}) — fall back to the pre-graph procedure and say so", file=sys.stderr)
         return 4
-    fn = {"stats": cmd_stats, "tc": cmd_tc, "context": cmd_context, "diff-context": cmd_diff_context, "impact": cmd_impact,
+    fn = {"stats": cmd_stats, "tc": cmd_tc, "context": cmd_context, "brief": cmd_brief, "split": cmd_split, "diff-context": cmd_diff_context, "impact": cmd_impact, "flow": cmd_flow,
           "consumers": cmd_consumers, "trace": cmd_trace, "orphans": cmd_orphans, "unlocked": cmd_unlocked,
           "gate": cmd_gate, "repomap": cmd_repomap, "warnings": cmd_warnings, "find": cmd_find, "status": cmd_status}[a.cmd]
     if a.cmd in ("tc", "gate") and a.diff_base is not None and not a.diff_base.strip():

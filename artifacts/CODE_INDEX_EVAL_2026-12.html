@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>The fixed code index: measured 2026-12-25</title><style>body{font:16px/1.55 system-ui;max-width:900px;margin:40px auto;padding:0 16px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #ccc;padding:6px}</style></head><body>
+<h1>The fixed code index: measured 2026-12-25</h1>
+<p><strong>Result: the index now answers "how is this code connected" questions with about a third fewer tokens and a quarter
+less time than plain search. It did not make building features faster.</strong> It follows the
+<a href="../docs/evals/graphify/README.md">Graphify comparison</a>, which found the defects fixed here.</p>
+<h2>What was wrong and what changed</h2>
+<table>
+<thead>
+<tr>
+<th>Defect</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Method calls matched by name, so most listed callers were false</td>
+<td>Calls are resolved through imports, types, fields, return types and Go interfaces. Unclear ones are listed apart</td>
+</tr>
+<tr>
+<td><code>from package import module</code> was not resolved</td>
+<td>Python, TypeScript and Go imports resolve, including nested <code>go.mod</code> files</td>
+</tr>
+<tr>
+<td>Nested chi routes lost their path prefix</td>
+<td>Full paths, and a new <code>flow</code> command from route to tables</td>
+</tr>
+<tr>
+<td>The first query after an edit took 1.9 s on a large repo</td>
+<td>About 0.3 s</td>
+</tr>
+<tr>
+<td>Only some agents were told to use it</td>
+<td>All agents, built-in agents and main sessions are told, with a test that keeps it so</td>
+</tr>
+</tbody>
+</table>
+<h2>Accuracy</h2>
+<p>Go, against <code>gopls references</code>. "After" is a fresh random sample of 72 symbols, not used while fixing.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Before (76 symbols)</th>
+<th>After (72 symbols)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Functions: callers found / listed callers that are real</td>
+<td>95% / 98%</td>
+<td>99% / 100%</td>
+</tr>
+<tr>
+<td>Methods: callers found / listed callers that are real</td>
+<td>91% / 11%</td>
+<td>96% / 100%</td>
+</tr>
+</tbody>
+</table>
+<p>The "after" check leaves out build-tagged files, which gopls does not load; the "before" check counted them as errors.
+On the "before" sample, counted the old way, the fixed index scores 95% / 91% for methods.</p>
+<p>TypeScript and Python were checked only against a word search: 95-96% found and 95-97% real for TypeScript. For Python
+the score was 78% / 92%, and the differences inspected were mostly other functions with the same name.</p>
+<h2>Questions about code (72 sessions)</h2>
+<p>The same 12 questions as the Graphify test, 3 runs each, <code>claude-opus-5-6</code>. All 72 answers contained every required fact,
+checked by script.</p>
+<table>
+<thead>
+<tr>
+<th>Change against plain search (95% interval)</th>
+<th>Old index</th>
+<th>Fixed index</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tokens</td>
+<td>-22% (-36% to -6%)</td>
+<td><strong>-34% (-50% to -13%)</strong></td>
+</tr>
+<tr>
+<td>Cost</td>
+<td>-17% (-32% to 0%)</td>
+<td><strong>-27% (-44% to -6%)</strong></td>
+</tr>
+<tr>
+<td>Time</td>
+<td>-16% (-28% to -4%)</td>
+<td><strong>-26% (-39% to -9%)</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The two versions ran in separate batches, each with its own plain-search runs, and the intervals overlap. Two open-ended
+questions cost more with the index (+16% and +36%): the sessions had the answer, then went on to read deployment files
+and scripts.</p>
+<h2>Building features (16 sessions)</h2>
+<p>Two changes to a large Go repo, each built 4 times per arm in a fresh clone, 4 sessions at a time. Every run passed
+hidden tests, the related existing tests, and compilation of all packages with and without integration tests.</p>
+<table>
+<thead>
+<tr>
+<th>Average per run (range)</th>
+<th>Plain search</th>
+<th>Fixed index</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dry-run option, handler to SQL: tokens</td>
+<td>938K (792K-1,133K)</td>
+<td>703K (583K-833K)</td>
+</tr>
+<tr>
+<td>cost</td>
+<td>$1.56</td>
+<td>$1.28</td>
+</tr>
+<tr>
+<td>time</td>
+<td>267 s</td>
+<td>271 s</td>
+</tr>
+<tr>
+<td>Replace one shared function: tokens</td>
+<td>523K (406K-650K)</td>
+<td>601K (512K-686K)</td>
+</tr>
+<tr>
+<td>cost</td>
+<td>$0.89</td>
+<td>$0.94</td>
+</tr>
+<tr>
+<td>time</td>
+<td>347 s</td>
+<td>354 s</td>
+</tr>
+</tbody>
+</table>
+<p>Tokens fell 25% on the change that crosses layers and rose 15% on the one a single text search answers. Time did not
+change. Each session used the index once.</p>
+<h2>Limits</h2>
+<ul>
+<li>Four runs per cell show a direction, not a precise figure. Both changes were small, in one Go repo, with one agent.</li>
+<li>The full <code>/develop</code> pipeline was not timed, before or after.</li>
+<li>The questions, tasks and checks were written by the AI agent that made the fix.</li>
+<li>Reflection, calls by string, pytest fixtures and TypeScript object-literal methods are not resolved. Java, Kotlin and
+  Rust still match by name.</li>
+<li>Questions, tasks and answers are not stored here because they describe private code.</li>
+</ul>
+</body></html>

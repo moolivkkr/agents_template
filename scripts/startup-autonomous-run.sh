@@ -22,6 +22,9 @@
 #   --max-cost-usd N       stop when the summed total_cost_usd reaches N (default: none)
 #   --max-hours N          stop after N wall-clock hours since this run was first supervised (default 24)
 #   --max-restarts N       stop after N restarts (crash/stall/failed/API error) (default 10)
+#   --answer TEXT          your answer to the checkpoint the run stopped at ("go", or what to change): resumes
+#                          the run with it. Not for security findings, which need an answer per finding in an
+#                          interactive session.
 #   --reset-budgets        start cost/hours/restart counters from zero for this run
 #   --permission-mode M    passed to claude (default auto)
 #   --claude-bin PATH      claude executable (default: env CLAUDE_BIN or `claude` on PATH)
@@ -52,7 +55,7 @@ EX_MAX_RESTARTS=20; EX_MAX_COST=21; EX_MAX_HOURS=22
 EX_LOCKED=30; EX_USAGE=31; EX_NO_RUN=32
 
 PROJECT="$PWD"; CMD="${AUTONOMOUS_COMMAND:-}"; SESSION_MODE="${AUTONOMOUS_SESSION_MODE:-resume}"
-F_COST=""; F_HOURS=""; F_RESTARTS=""; RESET_BUDGETS=0; DRY_RUN=0
+F_COST=""; F_HOURS=""; F_RESTARTS=""; RESET_BUDGETS=0; DRY_RUN=0; ANSWER=""
 PERM_MODE="${AUTONOMOUS_PERMISSION_MODE:-auto}"; CLAUDE_BIN="${CLAUDE_BIN:-claude}"
 EXTRA=(); PASSTHRU=()
 
@@ -68,6 +71,7 @@ while [ $# -gt 0 ]; do
     --max-cost-usd) need_val "$@"; F_COST="$2"; shift 2 ;;
     --max-hours) need_val "$@"; F_HOURS="$2"; shift 2 ;;
     --max-restarts) need_val "$@"; F_RESTARTS="$2"; shift 2 ;;
+    --answer) need_val "$@"; ANSWER="$2"; shift 2 ;;
     --reset-budgets) RESET_BUDGETS=1; shift ;;
     --permission-mode) need_val "$@"; PERM_MODE="$2"; shift 2 ;;
     --claude-bin) need_val "$@"; CLAUDE_BIN="$2"; shift 2 ;;
@@ -154,6 +158,9 @@ build_cmd() {   # sets ARGV for one launch; $1 = session flag (--session-id|--re
   if [ -f "$RUN" ]; then prompt="$prompt --resume"
   elif [ ${#PASSTHRU[@]} -gt 0 ]; then prompt="$prompt ${PASSTHRU[*]}"; fi
   [ "$SESSION_MODE" = "per-step" ] && prompt="$prompt --one_step"
+  [ -z "$ANSWER" ] || prompt="$prompt
+
+The owner's answer to the checkpoint this run is waiting at (given with --answer; act on it, don't present the review again): $ANSWER"
   ARGV=("$CLAUDE_BIN" -p "$prompt" --output-format stream-json --verbose
         --permission-mode "$PERM_MODE" --permission-prompts none "$1" "$2")
   if [ -n "$MAX_COST" ]; then
@@ -165,7 +172,6 @@ build_cmd() {   # sets ARGV for one launch; $1 = session flag (--session-id|--re
 }
 
 if [ "$DRY_RUN" = "1" ]; then
-  [ -f "$STATE" ] || echo '{}' > "$STATE"
   build_cmd --session-id "<new-uuid>"; printf '%q ' "${ARGV[@]}"; echo; exit 0
 fi
 
@@ -189,7 +195,7 @@ trap cleanup EXIT
 
 # ── supervisor state (persisted per run, keyed by run.json .started) ───────────────────────────────
 RUN_STARTED="$(rj '.started // empty')"
-if [ "$RESET_BUDGETS" = "1" ] || [ ! -f "$STATE" ] || ! jq -e . "$STATE" >/dev/null 2>&1 \
+if [ "$RESET_BUDGETS" = "1" ] || [ ! -f "$STATE" ] || ! jq -e '.started_epoch | numbers' "$STATE" >/dev/null 2>&1 \
    || { [ -n "$RUN_STARTED" ] && [ "$(sj '.run_started // empty')" != "$RUN_STARTED" ]; }; then
   jq -n --arg rs "$RUN_STARTED" --argjson t "$(now)" \
     '{run_started:$rs, started_epoch:$t, total_cost_usd:0, cost_by_session:{}, restarts:0, attempts:0, session_id:null}' > "$STATE"
@@ -277,7 +283,10 @@ snap() { rj '"\(.phase // "")|\(.step // "")|\(.next_step // "")|\(.updated // "
 # ── start-up: things a fresh supervisor must not resume over ────────────────────────────────────────
 case "$(rj '.status // ""')" in
   complete) finish "$EX_DONE" "complete" "run already complete" ;;
-  awaiting_human) finish "$EX_HUMAN" "awaiting_human" "run is waiting for a human: $(rj '.reason // .next_step // "checkpoint"') — answer it in an interactive session (/autonomous --resume), then re-run the supervisor" ;;
+  awaiting_human)
+    case "$(rj '.reason // ""')" in security*) [ -z "$ANSWER" ] || log "--answer is not accepted for security findings"; ANSWER="" ;; esac
+    [ -n "$ANSWER" ] || finish "$EX_HUMAN" "awaiting_human" "run is waiting for a human: $(rj '.reason // .next_step // "checkpoint"') — re-run with --answer \"go\" (not for security findings), or answer in an interactive session (/autonomous --resume) and re-run the supervisor" ;;
+  *) [ -z "$ANSWER" ] || die_usage "--answer: the run is not waiting at a checkpoint" ;;
 esac
 log "start: project=$PROJECT cmd=$CMD mode=$SESSION_MODE budgets cost=${MAX_COST:-none} hours=$MAX_HOURS restarts=$MAX_RESTARTS"
 [ -n "$MAX_COST" ] || log "warning: no max_cost_usd set; only hours and restarts bound this run"
@@ -298,6 +307,7 @@ while :; do
   record_run
   stream="$RUNS_DIR/attempt-$attempt.stream.jsonl"; errf="$RUNS_DIR/attempt-$attempt.stderr.log"
   log "attempt $attempt: $(printf '%q ' "${ARGV[@]}")"
+  ANSWER=""   # given once; a later restart must not answer a later checkpoint
 
   set -m   # own process group: a background child of a non-interactive shell otherwise ignores SIGINT
   # A supervisor started with SIGINT already ignored (`cmd &` from a script, some CI runners) passes that
@@ -324,6 +334,9 @@ while :; do
   if [ "$SESSION_MODE" = "resume" ] && [ "$rc" -ne 0 ] && ! grep -q '"session_id"' "$stream" 2>/dev/null; then
     st_update '.session_id=null'
   fi
+  # A first launch starts before run.json exists. Key the state to the run now, or the next supervisor
+  # takes it for another run and resets cost, attempts and session id.
+  [ -n "$(sj '.run_started // empty')" ] || st_update --arg rs "$(rj '.started // empty')" '.run_started=$rs'
   st_update --argjson rc "$rc" --arg sub "$RESULT_SUBTYPE" '.last_exit={rc:$rc, result_subtype:$sub}'
   log "attempt $attempt exited rc=$rc result=${RESULT_SUBTYPE:-none} status=$(rj '.status // "none"') cost_total=\$$(sj '.total_cost_usd')"
 

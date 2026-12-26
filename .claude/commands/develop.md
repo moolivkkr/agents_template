@@ -386,9 +386,13 @@ rm -f agent_state/phases/${PHASE}/.*_ready
 
 ### Detection
 
-At the start of Step 0, detect if this is a re-run:
+At the start of Step 0, tell an interrupted run from a re-run. An interrupted phase still has its wave
+checkpoints and no `gate.passed`: its reports are the evidence of finished waves, so keep them. A re-run starts
+with `/reset-phase`, which archives the checkpoints.
 ```bash
-if [ -d "agent_state/phases/${PHASE}/reports" ] || [ -d "agent_state/phases/${PHASE}/reports.attempt-1" ]; then
+if ls "agent_state/phases/${PHASE}/checkpoints"/wave-*.json >/dev/null 2>&1 && [ ! -f "agent_state/phases/${PHASE}/gate.passed" ]; then
+  echo "↻ Phase ${PHASE} was interrupted — resuming after its latest checkpoint; nothing is archived"
+elif [ -d "agent_state/phases/${PHASE}/reports" ] || [ -d "agent_state/phases/${PHASE}/reports.attempt-1" ]; then
   echo "⚠ Phase ${PHASE} re-development detected — archiving previous attempt"
   # Execute pre-run archival steps above
 fi

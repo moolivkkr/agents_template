@@ -158,7 +158,8 @@ TARGET=${ARG_TARGET:-local}
 echo "▶ Deploying to: $TARGET"
 ```
 
-Read `docs/IMPLEMENTATION_GUIDELINES.md` §1 (Tech Stack), §3 (Component Inventory), §5 (Local Dev Environment).
+Read `docs/IMPLEMENTATION_GUIDELINES.md` §1 (Tech Stack), §3 (Component Inventory), §5 (Local Dev Environment): those sections only, by
+line range (`grep -nE '^#+ ' docs/IMPLEMENTATION_GUIDELINES.md` lists where each starts).
 
 ### 0a: Service Discovery (DYNAMIC)
 
