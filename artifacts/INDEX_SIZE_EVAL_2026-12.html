@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Is a small project better off without the index? Measured 2026-12-26</title><style>body{font:16px/1.55 system-ui;max-width:900px;margin:40px auto;padding:0 16px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #ccc;padding:6px}</style></head><body>
+<h1>Is a small project better off without the index? Measured 2026-12-26</h1>
+<p><strong>Result: no. On a small calculator (750 lines of code, about 40,000 tokens of documents) the index neither saved nor cost money
+that this test could detect.</strong> <code>auto</code> therefore uses the index at every size, and <code>off</code> is there for a project that wants it.</p>
+<p>Three agents, three runs each with the index on and off (<code>SDLC_INDEX</code>), 18 runs, <code>claude-opus-5-6</code> for the agents, framework <code>f3abce5</code>.
+Off means no look-ups, no briefs and no instructions to use them.</p>
+<table>
+<thead>
+<tr>
+<th>Agent</th>
+<th>Task</th>
+<th>Cost on → off</th>
+<th>Time on → off</th>
+<th>Input tokens</th>
+<th>Quality on</th>
+<th>Quality off</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Developer</td>
+<td>Build the engine from its specification</td>
+<td>$1.08 → $1.09</td>
+<td>163 → 189 s</td>
+<td>+25%</td>
+<td>112 of 113 hidden tests, each run</td>
+<td>113 of 113, each run</td>
+</tr>
+<tr>
+<td>Reviewer</td>
+<td>Review code with 14 planted bugs</td>
+<td>$1.19 → $1.21</td>
+<td>151 → 205 s</td>
+<td>+33%</td>
+<td>14 of 14, each run</td>
+<td>14 of 14, each run</td>
+</tr>
+<tr>
+<td>Unit tester</td>
+<td>Test code with 9 planted bugs it could reach</td>
+<td>$1.70 → $1.54</td>
+<td>370 → 391 s</td>
+<td>−13%</td>
+<td>9 of 9, each run</td>
+<td>9 of 9, each run</td>
+</tr>
+<tr>
+<td><strong>All 18 runs</strong></td>
+<td></td>
+<td><strong>$11.93 → $11.52 (−3%)</strong></td>
+<td>2,053 → 2,357 s of agent time (+15%)</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>"Input tokens" is off compared with on, and includes tokens read again from the cache, which are cheap. That is why more input didn't cost more.</p>
+<ul>
+<li><strong>The time difference is not solid.</strong> One reviewer run without the index took 307 s against 142 and 167 s for the other two. It accounts for about
+  half of the total difference.</li>
+<li><strong>One quality difference is unexplained.</strong> All three developers with the index failed the same hidden test (10^308 + 10^308 must be an
+  overflow, not 0); none without it did. The rule was in their brief word for word, so nothing was left out. The keys can't
+  produce such a number. With three runs a side this can be chance; look for it again in the next developer test.</li>
+</ul>
+<h2>Limits</h2>
+<ul>
+<li>Three runs a side: a difference of about 10% in cost would not be visible.</li>
+<li>The bugs were too easy to separate the two: every run found all of them.</li>
+<li>Three agents of one phase, not a whole build, and no saving in the main session was measured.</li>
+<li>Not tested on a large project in this form. There, the <a href="../docs/evals/code-index/README.md">code index test</a> found 34% fewer tokens on questions about code.</li>
+</ul>
+</body></html>

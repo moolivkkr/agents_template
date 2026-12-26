@@ -191,7 +191,8 @@ SDLC_INDEX=off claude                                # one session only
 | `auto` (default) | used, at every project size: see the measurement below | always work |
 | `off` | off: agents read the documents and search the code directly | always work |
 
-<!-- INDEX-SIZE-RESULT -->
+There is no size limit in `auto`, because none was found: on a small calculator, 18 runs cost $11.93 with the index and $11.52 without
+it, a difference too small to tell from chance, and the same planted bugs were found. Details: [docs/evals/index-size/README.md](evals/index-size/README.md).
 
 ## `find` is on, `status` is off by default
 
