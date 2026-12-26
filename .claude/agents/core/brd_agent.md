@@ -124,6 +124,10 @@ For each requirement, check:
 2. **Completeness** — Does it specify: trigger, actor, action, expected outcome, error case? Missing any = incomplete.
 3. **Consistency** — Does it conflict with any other requirement? (e.g., FR-003 says "users can delete" but FR-010 says "all records are permanent")
 4. **Measurability** — For NFRs: is there a specific number? "fast" is ambiguous, "< 200ms p95" is measurable.
+5. **Range** — Does a "never", "always", "no …" or "every" about calculated, sized or timed results say where it holds
+   (largest number, longest input, narrowest screen, number of repeats)? Without a range, the final check can always find an extreme
+   that breaks it. Add the range real use needs and what the user sees beyond it (an error, fewer digits), and record it as a decision.
+   **Security, privacy, tenant isolation and data loss stay absolute:** never add a range to those.
 
 Produce an **Ambiguity Report** before proceeding:
 ```markdown

@@ -90,6 +90,7 @@ R="$W/rv"; cp -R "$L" "$R"; rm -rf "$R/agent_state"; printf '# Decisions\n\nintr
 rb() { python3 .claude/hooks/sdlc-graph.py brief --root "$R" --phase 1 --agents "$1" ${2:+--focus "$2"} | tr ' ' '\n' | grep briefs/ | sed "s#^#$R/#" | xargs cat; }
 ok "brief: a reversed decision is one marked line, an active one is quoted" 'for f in "" "Component: orders"; do T=$(rb code_reviewer_I "$f"); grep -q new-text <<<"$T" && grep -q intro-line <<<"$T" && ! grep -q old-text <<<"$T" && grep -q "D-001 Old rule \[REVERSED" <<<"$T" || exit 1; done'
 ok "planning: the agents that set rules test them first, with combinations" 'for a in phase_assumptions_analyzer decision_researcher spec_writer adr_agent impl_guidelines_agent spec_verifier; do grep -q "decision-check.md" .claude/agents/core/$a.md || exit 1; done; grep -q "Combinations" .claude/skills/core/decision-check.md'
+ok "planning: an absolute rule states its range, and security rules stay absolute" 'grep -q "say where it holds" .claude/agents/core/brd_agent.md && grep -q "never add a range to those" .claude/agents/core/brd_agent.md && grep -q "Absolute rules without a range" .claude/agents/core/spec_verifier.md && grep -q "a range added to one of them = \*\*BLOCKING" .claude/agents/core/spec_verifier.md'
 ok "house style: copied into the guidelines" 'grep -q "house-style.md" .claude/agents/core/impl_guidelines_agent.md'
 python3 - "$L" <<'PY'
 import sys

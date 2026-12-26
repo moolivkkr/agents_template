@@ -72,6 +72,11 @@ For each rule in a spec that calculates, matches, parses or limits something use
 different options)? Name every kind the requirements allow and the evidence leaves out, run a few cases of it yourself, and report
 a wrong result as BLOCKING and untested kinds as WARNING.
 
+### Absolute rules without a range
+A "never", "always" or "no …" about calculated, sized or timed results needs the range where it holds, copied from the BRD, and what the
+user sees beyond it. Missing = WARNING; if a spec limit (a size cap, an approximation) already contradicts it = **BLOCKING**. Rules on security,
+privacy, tenant isolation and data loss stay absolute: a range added to one of them = **BLOCKING**.
+
 ### Completeness
 - Every spec has: interface contracts, edge cases (>=10 meaningful), test coverage requirements
 - Edge cases are specific (not generic "invalid input")
