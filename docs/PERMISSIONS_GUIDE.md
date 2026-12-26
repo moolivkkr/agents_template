@@ -125,8 +125,24 @@ allows (`npm ci --ignore-scripts`). See `.claude/skills/security/secure-coding.m
 `dependency_scanner` re-vets every dependency the phase added.
 
 The guard only ever returns *deny* or *ask*, never *allow*, so every other layer still applies. Its
-test table is `tests/sdlc-guard.test.sh` (522 cases, including 13 offline `vet-package.py` cases, 106
+test table is `tests/sdlc-guard.test.sh` (524 cases, including 13 offline `vet-package.py` cases, 106
 AWS cases and 15 default-mode passthrough cases).
+
+## What still interrupts, and why (measured 2026-12-26)
+
+In 30 days of sessions, 608 of about 553,000 tool calls were refused, or stopped for a person who said no or didn't answer. Prompts that were
+answered with yes leave no trace, so they aren't counted.
+
+| Source | Count | What reduces it |
+|---|---|---|
+| Auto mode classifier | 239 | the `autoMode` allow texts: git on side branches, cleaning up own files and processes, reading the hooks |
+| Claude Code's built-in delete check | 194 | can't be switched off by a rule; agents now write `"${T:?}"/…` or a literal path, which passes |
+| Deny rules in the settings | 68 | `pkill` (53) and `docker volume rm` (13) are lifted, with the old `prefix:*` spellings |
+| The user said no | 66 | — |
+| sdlc-guard | 25 | unchanged: remote Docker daemons, ledgers, credentials |
+| Classifier gave no verdict | 16 | temporary; the call is repeated |
+
+Still blocked: production and staging, credentials, `sudo`, changes to the guardrails, namespace and VM deletion, force-pushing `main`.
 
 ## AWS for your projects
 
@@ -292,7 +308,7 @@ sudo install -m 644 -o root -g wheel .claude/guard/managed-settings.json "/Libra
 # 5. Verify, then start a NEW Claude Code session (hooks load at session start)
 claude doctor
 claude auto-mode config          # your environment/allow/hard_deny entries appear merged with $defaults
-bash tests/sdlc-guard.test.sh     # 522/522
+bash tests/sdlc-guard.test.sh     # 524/524
 ```
 
 **Why steps 3 and 4 are yours.** Claude Code's auto mode refuses to let an agent rewrite its own

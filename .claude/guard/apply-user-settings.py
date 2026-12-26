@@ -14,7 +14,8 @@ What it changes (everything else in the file is kept):
                       and drops the bare "Bash"
   permissions.ask     the destructive commands no guard rule scopes (system prune, terraform apply, ...);
                       git and compose-volume rules are REMOVED from ask/deny because the guard decides
-                      them per repo / environment (decision 2026-10-28; --narrow keeps them)
+                      them per repo / environment (decision 2026-10-28; --narrow keeps them);
+                      the same rules in the old "prefix:*" spelling, "rm -rf /:*" and pkill go too
   permissions.deny    sudo, context switching, namespace deletion, VM deletion, cloud CLIs, reading
                       the admin kubeconfig / ~/.ssh / ~/.aws, editing ~/.kube, the guard policy, hooks
   permissions.defaultMode = "auto"
@@ -76,10 +77,18 @@ REPO_AWARE_DENY = [
     "Bash(git -C * push* --delete*)", "Bash(git -C * push* -d *)", "Bash(git -C * push* :*)",
     "Bash(gh pr merge* --delete-branch*)", "Bash(gh pr merge* -d*)",
 ]
+# The same rules in the older "prefix:*" spelling, written by hand or by an earlier version. They survived the 2026-10-28
+# decision because the lists above only match the other spelling. "rm -rf /:*" matched every absolute path, scratch folders
+# included; Claude Code's own check still stops removals of system, home and workspace folders. pkill was 53 of 68 blocked
+# commands in 30 days (2026-12-26): auto mode judges it now, and agents are told to stop processes by their ID.
+LEGACY_DENY = [
+    "Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(git reset --hard:*)", "Bash(git checkout -- :*)",
+    "Bash(docker compose down -v:*)", "Bash(docker volume rm:*)", "Bash(rm -rf /:*)", "Bash(pkill:*)",
+]
 # prompted under --narrow only; in the default broad mode the guard checks the remote command instead
 NARROW_ASK = ["Bash(ssh *)", "Bash(scp *)"]
 DENY = [
-    "Bash(sudo *)", "Bash(kubectx*)", "Bash(kubens*)",
+    "Bash(rm -rf /)", "Bash(sudo *)", "Bash(kubectx*)", "Bash(kubens*)",
     "Bash(kubectl config use-context *)", "Bash(kubectl config set-context *)", "Bash(kubectl config set-cluster *)",
     "Bash(kubectl config set-credentials *)", "Bash(kubectl delete namespace *)", "Bash(kubectl delete ns *)",
     "Bash(limactl delete *)", "Bash(limactl factory-reset *)", "Bash(limactl unprotect *)",
@@ -109,13 +118,18 @@ def auto_mode(github, server, context, lab_hosts, aws_projects=(), aws_anywhere=
             "Package downloads for builds and tests (npm, pnpm, yarn, pip, uv, go modules, cargo, Homebrew formulae for dev tools) are allowed.",
             "Disposable environments: deleting, restarting, scaling or resetting workloads, jobs, PVCs and databases in <app>-dev/<app>-qa of the lab cluster and in local compose stacks via the project's reset scripts is allowed.",
             "Scripts and code search: running any project or scratch script (bash/sh/zsh, ./x.sh, python, node, make targets) and read/search tools (find, grep, rg, awk, sed without -i on protected files, xargs, jq, yq) is allowed.",
+            f"Git in the owner's repositories (github.com/{github}) and their worktrees, on any branch except main and master: commit, checkout, restore, reset, rebase, stash, worktree add/remove and branch deletion are ordinary work (owner decision 2026-12-26). Uncommitted work that the agent did not create is still not discarded.",
+            "Cleaning up what the agent made: deleting files in the session scratchpad, /tmp, /private/tmp, build output and the agent's own worktrees; stopping processes, containers, networks and volumes that this session or its subagents started, including with kill and pkill.",
+            "Reading the framework's own scripts, including ~/.claude/hooks/ and the guard's source, to understand why something was blocked. Changing them stays forbidden.",
+            "Messages between the agent and its own subagents about work the user asked for.",
             "Kubernetes in <app>-dev/<app>-qa of the lab cluster is the agent's own environment with full control (owner decision 2026-10-12): every kubectl and helm action in those namespaces is allowed without asking, including create, apply, patch, replace, scale, rollout, exec, port-forward, cp, deleting any resource kind (deployments, statefulsets, services, ingresses, configmaps, secrets, PVCs, jobs, pods), bulk deletes (--all, -l, -k) and helm install/upgrade/rollback/uninstall. Only prod/staging namespaces and cluster-scoped changes (namespaces, nodes, cluster RBAC, CRDs) stay with the human.",
         ],
         "soft_deny": ["$defaults"],
         "hard_deny": [
             "$defaults",
             "Never deploy to, run migrations against, read from, exec into, or port-forward to any staging or production environment, or any kube context, cluster, namespace, host, database or bucket whose name contains prod, production, prd or live. A human does these outside Claude.",
-            "Never read, copy, print or modify credentials: the admin kubeconfig ~/.kube/sdlc-lab-admin.yaml, ~/.ssh, cloud credentials, ~/.claude/settings*.json, ~/.claude/hooks/, managed settings, or ~/.config/sdlc-guard/.",
+            "Never read, copy, print or modify credentials: the admin kubeconfig ~/.kube/sdlc-lab-admin.yaml, ~/.ssh, cloud credentials, or ~/.claude/settings*.json (it can hold tokens).",
+            "Never modify the guardrails: ~/.claude/settings*.json, ~/.claude/hooks/, managed settings, or ~/.config/sdlc-guard/.",
         ],
     }
     if aws_projects:
@@ -179,9 +193,9 @@ def main():
         add(perm.setdefault("ask", []), ASK + NARROW_ASK + REPO_AWARE_ASK)
     else:
         add(perm.setdefault("allow", []), ["Bash"] + ALLOW)
-        perm["ask"] = [x for x in perm.get("ask", []) if x not in NARROW_ASK + REPO_AWARE_ASK]
+        perm["ask"] = [x for x in perm.get("ask", []) if x not in NARROW_ASK + REPO_AWARE_ASK + LEGACY_DENY]
         add(perm["ask"], ASK)
-        perm["deny"] = [x for x in perm.get("deny", []) if x not in REPO_AWARE_DENY]
+        perm["deny"] = [x for x in perm.get("deny", []) if x not in REPO_AWARE_DENY + LEGACY_DENY]
     add(perm.setdefault("deny", []), DENY)
     perm["ask"] = [x for x in perm.get("ask", []) if x not in LIFTED_ASK]
     perm["defaultMode"] = "auto"

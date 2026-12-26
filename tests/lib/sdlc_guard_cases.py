@@ -816,7 +816,7 @@ def main():
     for f in ("sdlc-guard.sh", "sdlc-guard-env.sh"): open(os.path.join(fh, ".claude", "hooks", f), "w").close()
     shutil.copy(POLICY, os.path.join(fh, ".config", "sdlc-guard", "policy.json"))
     sp = os.path.join(fh, ".claude", "settings.json")
-    json.dump({"model": "opus", "permissions": {"allow": ["Read", "Bash", "Bash(git push*)"], "deny": ["Bash(git push* --force*)"]}}, open(sp, "w"))
+    json.dump({"model": "opus", "permissions": {"allow": ["Read", "Bash", "Bash(git push*)"], "deny": ["Bash(git push* --force*)", "Bash(git reset --hard:*)", "Bash(docker volume rm:*)", "Bash(rm -rf /:*)", "Bash(pkill:*)", "Bash(gh repo delete*)"]}}, open(sp, "w"))
     aenv = dict(os.environ, HOME=fh); aenv.pop("SDLC_GUARD_POLICY", None)
     AUS = os.path.join(GUARD_DIR, "apply-user-settings.py")
     for _ in range(2):  # second run must be a no-op apart from the backup
@@ -831,6 +831,10 @@ def main():
     check("AS2", True, pm["defaultMode"] == "auto" and "Bash(sudo *)" in pm["deny"] and "Bash(git reset --hard*)" not in pm["ask"]
           and "Bash(docker system prune*)" in pm["ask"]
           and "https://10.10.10.20:6443" in json.dumps(s["autoMode"]), "apply-user-settings: mode, deny/ask lists, autoMode from policy")
+    check("AS2b", True, not any(x.endswith(":*)") for x in s["permissions"]["deny"]) and "Bash(rm -rf /)" in s["permissions"]["deny"]
+          and "Bash(gh repo delete*)" in s["permissions"]["deny"], "apply-user-settings: old prefix:* git/volume/rm/pkill rules removed, the owner's other deny rules kept")
+    check("AS2c", True, "main and master" in " ".join(s["autoMode"]["allow"]) and any("Never modify the guardrails" in x for x in s["autoMode"]["hard_deny"])
+          and any("prod, production" in x for x in s["autoMode"]["hard_deny"]), "apply-user-settings: side-branch git allowed; guardrail edits and production stay hard-denied")
     check("AS3", 1, sum("sdlc-guard.sh" in json.dumps(e) for e in s["hooks"]["PreToolUse"]), "apply-user-settings: guard hook added once (idempotent)")
     check("AS4", True, len(pm["allow"]) == len(set(pm["allow"])) and any(f.startswith("settings.json.bak-") for f in os.listdir(os.path.join(fh, ".claude"))),
           "apply-user-settings: no duplicate rules, backup written")
