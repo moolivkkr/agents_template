@@ -61,6 +61,15 @@ sup "$P" done --max-hours 10; [ "$RC" = 0 ] && [ "$(calls "$P")" = 1 ] && ok "a 
 P="$(new_proj emptystate)"; echo '{}' > "$P/agent_state/autonomous/supervisor.json"; sup "$P" done --max-hours 10
 [ "$RC" = 0 ] && ok "state without a start time counts as a new run" || bad "empty state read as started in 1970 (rc=$RC)"
 
+echo "── answering a checkpoint"
+P="$(new_proj answer)"; sup "$P" human; sup "$P" human,stall,done --answer "go, but keep X"
+[ "$RC" = 0 ] && grep -q "go, but keep X" "$P/fake/argv.log" && ok "--answer resumes a run waiting at a checkpoint" || bad "--answer did not resume (rc=$RC)"
+[ "$(grep -c "go, but keep X" "$P/fake/argv.log")" = 1 ] && ok "the answer is given once, not repeated on a restart" || bad "answer repeated on restart"
+[ "$(supj "$P" .total_cost_usd)" = 0.1 ] && [ "$(supj "$P" .attempts)" = 3 ] && ok "re-running the supervisor keeps the first launch's cost and attempts" || bad "counters reset on re-run (cost=$(supj "$P" .total_cost_usd) attempts=$(supj "$P" .attempts))"
+P="$(new_proj answersec)"; sup "$P" human; jq '.reason="security_findings"' "$P/agent_state/autonomous/run.json" > "$P/r" && mv "$P/r" "$P/agent_state/autonomous/run.json"
+c="$(calls "$P")"; sup "$P" done --answer go; [ "$RC" = 10 ] && [ "$(calls "$P")" = "$c" ] && ok "--answer can't approve security findings" || bad "--answer went past security findings (rc=$RC)"
+P="$(new_proj answernone)"; sup "$P" done --answer go; [ "$RC" = 31 ] && [ "$(calls "$P")" = 0 ] && ok "--answer with nothing waiting → exit 31" || bad "--answer accepted with nothing waiting (rc=$RC)"
+
 echo "── command name"
 P="$(new_proj cmdname)"; mkdir -p "$P/.claude/commands"; touch "$P/.claude/commands/autonomous.md"
 sup "$P" done; grep -q -- '-p /autonomous' "$P/fake/argv.log" && ok "framework repo (project command present) → /autonomous" || bad "should use /autonomous inside the framework repo"

@@ -257,7 +257,7 @@ framework repo, which has the command at `.claude/commands/autonomous.md`, the s
 | `run.json` after the exit | Supervisor |
 |------|------|
 | `complete` | exit 0 |
-| `awaiting_human` (checkpoint, security finding) | exit 10. Answer in an interactive session (`/startup:autonomous --resume`), then re-run the supervisor, or let that session carry on |
+| `awaiting_human` (checkpoint, security finding) | exit 10. For a checkpoint, re-run with `--answer "go"` (or say what to change). Security findings need an answer per finding: use an interactive session (`/startup:autonomous --resume`), then re-run the supervisor, or let that session carry on |
 | a NEW permanent API error (`billing_error`, auth, account): `paused` by the StopFailure hook | exit 12, not retried |
 | `paused` for any other reason | exit 11 |
 | a NEW `rate_limit` error | waits for the retry hint, then resumes |
