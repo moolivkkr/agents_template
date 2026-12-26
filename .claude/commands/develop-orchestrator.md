@@ -311,7 +311,7 @@ sections and work list to `agent_state/graph/briefs/phase-N/<agent>.md` and tell
 hook. Don't paste document text into a prompt, and don't tell an agent to read a whole document.
 **One component per agent.** In the prompt, name the spec files (`docs/design/phases/N/specs/<name>.md`) or the requirement IDs
 the agent works on. Its brief then holds those in full, with line ranges for everything else.
-**Large phases: split the reading, not the detail.** Run `python3 .claude/hooks/sdlc-graph.py split --phase "${PHASE}"`. One line: one
+**Large phases: split the reading, not the detail.** Run `python3 .claude/hooks/sdlc-graph.py split --phase "${PHASE}" --tokens 40000`. One line: one
 instance of each agent below, as usual. Several groups: start one instance per group, together, each naming its group's files
 and writing `<report>-g<k>.md`. When they return, start one more instance without file names: it reads the group reports,
 checks what lies between components (shared contracts, names, order, requirements nobody covers) and writes the normal report,

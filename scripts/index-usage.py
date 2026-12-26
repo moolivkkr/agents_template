@@ -9,6 +9,7 @@ A MISS is one of:
                                                                                        that no brief gave it (a gap in the brief)
   text        it searched the requirements, plan or spec documents by text    code     it searched the code for a name that the
                                                                                        index knows (use consumers / impact / flow)
+Counted apart ("pattern"): a document search the index can't answer, for a pattern (^| TC-[0-9]+) or a count.
 Not a miss: searching logs, configuration, framework files or by pattern (secrets, TODO); agents that write or compare whole
 documents by design (NO_BRIEF in sdlc-graph.py); a document the agent wrote itself.
 Cost: the tokens the miss brought in (characters / 4), and again for every later turn that sends them along ("carried").
@@ -94,7 +95,10 @@ def calls(tool, inp, root, known):
             continue
         names = [re.sub(r"\\b|[()^$\\]", "", x) for x in re.split(r"\\?\|", pat)]
         if docs_in(rest, base) or re.search(r"docs/(design/phases|BRD)", rest):
-            out.append(("text", f"{pat[:60]} in {' '.join(dict.fromkeys(docs_in(rest, base))) or 'docs/'}"))
+            # \\b, | and escapes are plain words; anything else, or -c / -L / -v, lists or counts by pattern
+            plain = re.sub(r"\\.|[|()\[\]$]", "", pat) if re.search(r"\[[^\]]*-[^\]]*\]", pat) is None else "^"
+            by_pat = bool(re.search(r"[\^+*{}]|\.\*", plain)) or bool(re.match(r"(?:\S*\s+)*?-\w*[cLv]\w*\s", g.group(1)))
+            out.append(("pattern" if by_pat else "text", f"{pat[:60]} in {' '.join(dict.fromkeys(docs_in(rest, base))) or 'docs/'}"))
         elif all(re.fullmatch(r"\w+", x) for x in names) and set(names) & known and not re.search(r"\.(log|txt|json|xml|md|out)\b", rest):
             out.append(("code", ", ".join(sorted(set(names) & known))))
     return out
@@ -113,7 +117,7 @@ def scan(f, root, agent, known, due, exempt, main=False):
 
     def new(step):
         r = {"agent": agent, "step": step, "phase": None, "start": None, "brief": [], "due_tok": 0, "read_brief": False, "brief_tok": 0, "quoted_tok": 0, "held": {}, "miss": [],
-             "by_design": 0, "index": [], "tok": 0, "turns": [], "in": {}, "wrote": ""}
+             "by_design": 0, "pattern": 0, "index": [], "tok": 0, "turns": [], "in": {}, "wrote": ""}
         rows.append(r); return r
     cur = new("main: start" if main else STEP_OF.get(agent, "7 review" if agent in due else "8 other"))
     for l in open(f, errors="replace"):
@@ -160,6 +164,8 @@ def scan(f, root, agent, known, due, exempt, main=False):
                                          "failed": bool(b.get("is_error")) or bool(re.match(r"\s*(sdlc-graph: |usage:|Traceback)", t))})
                     continue
                 cost = tok if len(acts) == 1 else tok // len(acts)
+                if kind == "pattern":
+                    cur["pattern"] += 1; continue
                 if kind == "whole":
                     p = os.path.join(root, what)
                     cost = min(os.path.getsize(p) // 4 if os.path.exists(p) else tok, tok)
@@ -224,7 +230,7 @@ def group(rows):
 def sums(rs):
     c = collections.Counter(m["kind"] for r in rs for m in r["miss"])
     return {"runs": len(rs), "misses": {k: c[k] for k in MISSES}, "missed": sum(c.values()),
-            "used": sum(r["read_brief"] + len(r["index"]) for r in rs), "miss_tok": sum(m["tok"] for r in rs for m in r["miss"]),
+            "used": sum(r["read_brief"] + len(r["index"]) for r in rs), "pattern": sum(r["pattern"] for r in rs), "miss_tok": sum(m["tok"] for r in rs for m in r["miss"]),
             "carried": sum(m["carried"] for r in rs for m in r["miss"]), "read_tok": sum(r["tok"] for r in rs), "input": sum(r["input"] for r in rs)}
 
 
@@ -244,7 +250,8 @@ def report(rows):
     t = sums(rows); line("TOTAL", t)
     e = efficiency(rows)
     print(f"\nused the index {t['used']} of {t['used'] + t['missed']} times it could ({100 * t['used'] // max(1, t['used'] + t['missed'])}%); "
-          f"misses are {100 * (t['miss_tok'] + t['carried']) / max(1, t['input']):.1f}% of all input tokens")
+          f"misses are {100 * (t['miss_tok'] + t['carried']) / max(1, t['input']):.1f}% of all input tokens; "
+          f"{t['pattern']} more document searches were pattern checks or counts, which only a text search can do")
     if e["briefs_read"]:
         k = lambda x: f"{e[x] / e['briefs_read'] / 1000:.1f}k"
         print(f"briefs: {e['briefs_read']} read, {k('brief_tok')} tokens each: {k('quoted_tok')} quoted from documents that are {k('source_docs_tok')} in full "

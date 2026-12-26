@@ -421,9 +421,13 @@ list. Create `docs/design/phases/${PHASE}/` first, so the hook knows the phase. 
 and what is special about it; don't list documents to read, because an agent that is told to read them opens them again.
 Name only files that a brief doesn't hold: research notes, a previous phase's manifest, `codebase/*.md`.
 
+**Your own reading.** Before Step 1, and again when the specs are written, run `python3 .claude/hooks/sdlc-graph.py brief --phase
+"${PHASE}" --agents main_session` and Read the file it names: facts and decisions in full, and the line range of every section of the
+other documents. Open those by line range; look things up with `sdlc-graph.py find "<words>; <other words>"`.
+
 **One component per agent.** In the prompt, name the spec files (`docs/design/phases/N/specs/<name>.md`) or the requirement IDs
 the agent works on. Its brief then holds those in full, with line ranges for everything else.
-**Large phases: split the reading, not the detail.** Run `python3 .claude/hooks/sdlc-graph.py split --phase "${PHASE}"`. One line: one
+**Very large phases: split the reading, not the detail.** One reader of everything is faster and finds as much while the specs fit. Run `python3 .claude/hooks/sdlc-graph.py split --phase "${PHASE}"`. One line: one
 instance of each agent below, as usual. Several groups: start one instance per group, together, each naming its group's files
 and writing `<report>-g<k>.md`. When they return, start one more instance without file names: it reads the group reports,
 checks what lies between components (shared contracts, names, order, requirements nobody covers) and writes the normal report,
@@ -435,8 +439,11 @@ Every step runs. Start each when its inputs exist, one message per batch:
    `ux_designer` starts in the same message: it binds to the requirements and accessible names, and Step 4 checks
    it against the contracts. Otherwise it starts once Step 2b has written `data-contracts.md`.
 2. Step 3b when it applies, with the security merge.
-3. **All checks together, on the same finished documents:** `spec_verifier` (4), `brd_spec_reconciler` (4a),
-   `plan_goal_verifier` (4b), `adr_agent` (4c) and `design_quality_reviewer` (the `/design` gate).
+3. `adr_agent` (4c), as soon as the specs it reads are finished (with Step 3b when that applies). The checks start when it returns,
+   so that their briefs hold the decisions; it takes under a minute.
+   **Then all checks together, on the same finished documents:** `spec_verifier` (4), `brd_spec_reconciler` (4a),
+   `plan_goal_verifier` (4b) and `design_quality_reviewer` (the `/design` gate). Each judges the documents, not another
+   check's report, which is still being written.
 4. One fix round: each document's writer gets all findings on it at once. Then re-run only the checks that
    blocked, together.
 
@@ -535,7 +542,7 @@ plan_goal_verifier → agent_state/phases/${PHASE}/plan_check.md
 
 ---
 
-## Step 4c — Architecture Decisions (parallel with Step 4)
+## Step 4c — Architecture Decisions (just before Step 4)
 
 **Agent:** `adr_agent`
 **When:** Any spec introduces a significant architectural decision
@@ -551,7 +558,7 @@ Reads all specs from Steps 2-3. For each significant architectural decision:
 - **Only if `docs_on adr_files`:** also writes the long-form ADR `docs/adr/ADR-NNN-<decision-slug>.md`
   (context, options considered, consequences). Otherwise spawn it with `MODE: ledger-only` in the prompt.
 
-Does NOT block `/develop`. Runs in parallel with spec verification.
+Does NOT block `/develop`. Runs before Steps 4, 4a and 4b, whose briefs then hold the decisions.
 
 ---
 

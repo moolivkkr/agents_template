@@ -101,7 +101,7 @@ derived from it as stale; `/recon` and `/accept` do that.
 | `context --agent ROLE --phase N` | Developers, test writers, `code_quality_verifier`, `tenant_isolation_verifier`, `migration_safety_reviewer`, `accessibility_auditor`, `ui_standards_auditor`, `spec_impl_reconciler`: their TC rows and the only spec sections to read |
 | `brief --phase N --agents A,B` | **Every phase agent, whatever command starts it:** the `agent-brief.py` hook (SubagentStart) writes its reading into `agent_state/graph/briefs/phase-N/<agent>.md` and points it there. `BRIEF_PARTS` and `NO_BRIEF` in the script list every agent. `scripts/index-usage.py <project> [--agents] [--compare OTHER]` counts, per step of a real run, how often the index was used and missed, what each miss cost, and how much of the documents the briefs left out; each phase saves it in `reports/index_usage.txt` |
 | `brief … --focus "TASK TEXT"` | The hook passes the agent's prompt: spec files and requirement IDs named there are quoted in full, the rest of the phase becomes a map of sections with line ranges. Text is never cut |
-| `split --phase N` | `/plan` checks and Wave 4 reviews: groups of specs that one reader can take in full; one instance per group plus one for what lies between them |
+| `split --phase N` | `/plan` checks and Wave 4 reviews: groups of specs (80,000 tokens for the checks, 40,000 for the reviews) that one reader can take in full, or one group when all fit; one instance per group plus one for what lies between them |
 | `diff-context [--base SHA]` | `code_reviewer_I`/`II`, `security_reviewer`: changed symbols and the endpoints, tables, TCs and FRs they touch |
 | `consumers` / `impact` / `flow` | **Every agent and every session, before a text search** (see below) |
 | `consumers --changed-since` / `trace` / `orphans` | `breaking_change_reviewer`, `spec_impl_reconciler`; `requirements_brd_reconciler` (`trace` / `orphans` for requirements/ ↔ BRD) |
@@ -176,19 +176,24 @@ When the fix landed, a read-only run over four real projects changed 559 rows in
 LOW, and the rest changed tier only. No ID was added or removed. `spec_writer` keeps the `|---|` line and escapes
 in-cell pipes.
 
-## Interactive `find` / `status`: off by default
+## `find` is on, `status` is off by default
 
-`find <question>` (alias `ask`) and `status` answer the main session's questions about the project. They ship **OFF**.
+`find <question>` (alias `ask`) and `status` answer questions about the project.
+`find` is **on**: agents use it to look things up in the requirements, plan, specs and decisions (`find "a; b; c"` runs several
+searches in one call). In a measured planning run, half of the index misses were text searches in those documents, made
+because this was switched off and no instruction named it. `interactive off` switches both off.
+
+`status` ships **OFF**, and the main session isn't told to use `find` for one-off questions, because of this measurement:
 We measured them on rera with 21 questions × 2 arms × 2 runs (84 runs) before deciding:
 
 - The pre-set bar was a ≥20% drop in median tokens per question with no loss of accuracy.
 - Median tokens rose **31.6%** instead (124,589 → 163,994).
 - Accuracy was about the same (0.96 → 0.99).
 
-Details: [docs/evals/graph-find/README.md](evals/graph-find/README.md). While the switch is off, those commands print
-one line and exit 5. The pipeline commands are never affected.
+Details: [docs/evals/graph-find/README.md](evals/graph-find/README.md). A command that is switched off prints
+one line and exits 5. The pipeline commands are never affected.
 
-To turn it on for one project, use any one of these:
+To turn both on for one project, use any one of these:
 
 ```bash
 startup-project-update.sh --project DIR --graph-interactive on

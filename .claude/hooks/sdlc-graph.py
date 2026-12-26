@@ -56,9 +56,9 @@ Usage: sdlc-graph.py [--root DIR] [--graph-dir DIR] [--json] [--max-tokens N] [-
                                          show / set agent_state/config/gate-policy.json (which of the four
                                          stricter checks below block; the rest warn)
 
-INTERACTIVE (the main session's questions; OFF by default — measured, see docs/evals/graph-find/; turn on with
-agent_state/config/graph-policy.json {"interactive": true} or env SDLC_GRAPH_INTERACTIVE=1; disabled → one line on
-stdout, exit 5; pipeline commands above are never affected):
+SEARCH AND STATUS (`find` is on, `status` is off by default — see docs/evals/graph-find/; switch both with
+agent_state/config/graph-policy.json {"interactive": true|false} or env SDLC_GRAPH_INTERACTIVE=1|0; disabled → one line on
+stdout, exit 5; pipeline commands above are never affected). `find "a; b; c"` runs several searches at once:
   find <question...>   (alias ask)       IDs in the question resolved exactly first (FR/NFR/OBJ, TC, D-NNN/D35,
                                          F-NNN, AD/ADR-N, "METHOD /path", file, `symbol`, table, "phase N"), then
                                          FTS5 bm25 hits over spec/BRD/ledger/doc sections, reports, manifests, code
@@ -2924,9 +2924,9 @@ def cmd_context(g, a):
 # role's own spec sections (context); specs / contracts / screens = whole spec files of that kind; diff = changed symbols.
 BRIEF_PARTS = {
     "phase_assumptions_analyzer": "req guide", "decision_researcher": "req", "project_planner": "req guide disc",
-    "threat_model_agent": "ctx specs", "spec_writer": "ctx plan disc req guide", "ux_designer": "ctx disc contracts",
-    "spec_verifier": "req plan disc guide specs", "brd_spec_reconciler": "req plan disc specs", "plan_goal_verifier": "req plan disc guide specs",
-    "design_quality_reviewer": "req specs", "adr_agent": "disc specs",
+    "threat_model_agent": "ctx specs", "spec_writer": "ctx plan disc req guide contracts", "ux_designer": "ctx disc contracts",
+    "spec_verifier": "ctx req plan disc guide specs", "brd_spec_reconciler": "ctx req plan disc guide specs", "plan_goal_verifier": "ctx req plan disc guide specs",
+    "design_quality_reviewer": "ctx req plan specs", "adr_agent": "disc specs",
     "backend_audit_agent": "ctx spans", "ui_audit_agent": "ctx spans",
     "code_reviewer_I": "req specs diff", "code_reviewer_II": "guide plan contracts diff", "security_reviewer": "ctx contracts diff",
     "breaking_change_reviewer": "plan contracts diff", "acceptance_test_agent": "req spans", "e2e_orchestrator": "spans",
@@ -2941,6 +2941,7 @@ BRIEF_PARTS = {
     "ci_cd_agent": "guide", "deployment_agent": "guide", "observability_agent": "guide diff", "documentation_agent": "ctx contracts diff",
     "demo_documenter": "req plan", "c4_diagram_agent": "guide plan", "sequence_diagram_agent": "plan specs",
     "deployment_diagram_agent": "guide", "eagle_diagram_agent": "guide",
+    "main_session": "maps",                              # not an agent: the session that runs /plan or /develop
 }
 _whole = "reads whole source documents by design: it writes or compares all of them"
 _none = "doesn't work from the phase documents"
@@ -2955,6 +2956,10 @@ NO_BRIEF = {
                      "workflow_synthesizer"), "researches an outside product"),
 }
 BRIEF_MAX_CHARS = int(os.environ.get("SDLC_BRIEF_MAX_TOKENS", "70000")) * 4
+# Checkers that compare all specs with each other get them in full up to a higher limit. Measured on a phase with 76k tokens of
+# specs and 14 planted contradictions, 2 runs each: one reader found 13 and 13, split readers 13 and 14, at twice the time and cost.
+WHOLE_READERS = ("spec_verifier", "brd_spec_reconciler", "plan_goal_verifier", "design_quality_reviewer")
+WHOLE_MAX_CHARS = max(BRIEF_MAX_CHARS, 130000 * 4)
 BRIEF_PART_CHARS = 25000                                 # a shell command's output is cut to a preview at 30,000 characters
 
 
@@ -3074,6 +3079,7 @@ def write_brief(g, a, phase, role):
         elif x == "specs":
             for f in focus or specs:
                 add(f)
+            add(f"{P}/DESIGN_INDEX.md")
             if focus:
                 for f in [f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md"]:
                     add(f)
@@ -3115,7 +3121,10 @@ def write_brief(g, a, phase, role):
     # Over the limit: whole documents outside the agent's own component become a map, the largest first. Never cut text.
     keep = {"docs/PROJECT_FACTS.md", "docs/DECISIONS.md", f"{P}/phase_context.md", f"{P}/PHASE_PLAN.md", *focus, *(["docs/BRD.md"] if ids else [])}
     maps = []
-    while sum(map(len, body)) > BRIEF_MAX_CHARS:
+    if "maps" in parts:                                    # the main session coordinates: where everything is, not its text
+        maps = [f for f in ("docs/BRD.md", "docs/IMPLEMENTATION_GUIDELINES.md", f"{P}/PHASE_PLAN.md", f"{P}/phase_context.md", f"{P}/DESIGN_INDEX.md",
+                            f"agent_state/phases/{phase}/DISCUSSION.md", *specs) if have(f)]
+    while sum(map(len, body)) > (WHOLE_MAX_CHARS if role in WHOLE_READERS and "SDLC_BRIEF_MAX_TOKENS" not in os.environ else BRIEF_MAX_CHARS):
         big = max((k for k, b in enumerate(body) if (m := re.match(r"## ((?:docs|agent_state)/\S+)", b)) and m.group(1) not in keep), key=lambda k: len(body[k]), default=None)
         if big is None or len(body[big]) < 8000:
             break
@@ -3152,7 +3161,12 @@ def write_brief(g, a, phase, role):
         with open(os.path.join(g.root, rel), "w", encoding="utf-8") as f:
             f.write(c + "\n")
         paths.append(rel)
-    return f"BRIEF {role}: {' '.join(paths)} (~{sum(map(len, chunks)) // 4:,} tokens)"
+    # said before the agent opens anything: it opens its brief and the files its prompt names in the same first turn
+    held = [f for f, whole_ in inc if whole_ and "/" in f and f not in maps]
+    part = [f for f, whole_ in inc if not whole_ and "/" in f and f not in maps]
+    tell = lambda fs: ", ".join(f.replace(f"{P}/", "").replace(f"agent_state/phases/{phase}/", "") for f in fs)
+    return (f"BRIEF {role}: {' '.join(paths)} (~{sum(map(len, chunks)) // 4:,} tokens)" + (f" HOLDS in full: {tell(held)}" if held else "")
+            + (f"; the parts you need of: {tell(part)}" if part else ""))
 
 
 def cmd_brief(g, a):
@@ -4492,8 +4506,9 @@ def cmd_stats(g, a):
 GRAPH_POLICY_FILE = os.path.join("agent_state", "config", "graph-policy.json")
 # The shipped default, decided by measurement (scripts/eval-question-tokens.py, docs/evals/graph-find/README.md):
 # on a 21-question A/B (rera, claude-opus-5-5, 2 reps) find/status RAISED the median tokens per question by 32% at
-# equal accuracy, missing the >=20% saving bar, so the capability ships OFF; a project opts in with
-# `sdlc-graph.py interactive on` (or SDLC_GRAPH_INTERACTIVE=1).
+# equal accuracy, missing the >=20% saving bar, so `status` ships OFF; a project opts in with
+# `sdlc-graph.py interactive on` (or SDLC_GRAPH_INTERACTIVE=1). `find` is ON unless switched off: that A/B measured the main
+# session's one-off questions, while half of a planning run's index misses were agents grepping the documents for lack of it.
 INTERACTIVE_DEFAULT = False
 INTERACTIVE_RC = 5          # distinct exit code: "the capability is switched off, explore normally"
 INTERACTIVE_CMDS = ("find", "ask", "status")
@@ -4534,7 +4549,7 @@ def cmd_interactive(root, a):
             json.dump(doc, f, indent=2)
             f.write("\n")
     on, src = interactive_policy(root)
-    return {"_line": f"interactive graph (find/status): {'on' if on else 'off'} — from {src}; default {'on' if INTERACTIVE_DEFAULT else 'off'}; "
+    return {"_line": f"interactive graph (find/status): {'on' if on else 'off'} — from {src}; default: find on, status off; "
                      f"pipeline commands are unaffected", "_rc": 0}
 
 
@@ -4820,6 +4835,12 @@ def pick_hits(cands, top, exclude=(), seed=None):
 
 def cmd_find(g, a):
     q = " ".join(a.question).strip()
+    if ";" in q:                                           # several searches in one call
+        out = {}
+        for x in [x.strip() for x in q.split(";") if x.strip()][:8]:
+            r = cmd_find(g, argparse.Namespace(**{**vars(a), "question": [x], "top": min(a.top, 5)}))
+            out[f"find {x}"] = (r.get("exact") or []) + (r.get("hits") or [])
+        return out or {"_line": "sdlc-graph find: nothing between the semicolons", "_rc": 2}
     if not q:
         return {"_line": "sdlc-graph find: give a question, IDs, an endpoint, a file or a symbol", "_rc": 2}
     refs = query_refs(q)
@@ -5081,7 +5102,7 @@ def main(argv=None):
     t.add_argument("--spec-only", action="store_true", help="write {id: priority} (incl. range-defined IDs) to --out")
     t.add_argument("--out", help="write the full inventory JSON (tc-inventory.py's shape) here; exit 1 unless PASS")
     c = sub("context"); c.add_argument("--agent", required=True); c.add_argument("--phase", required=True)
-    c = sub("split"); c.add_argument("--phase", required=True); c.add_argument("--tokens", default="40000", help="most spec text per group")
+    c = sub("split"); c.add_argument("--phase", required=True); c.add_argument("--tokens", default="80000", help="most spec text per group")
     c = sub("brief"); c.add_argument("--agents", required=True, help="comma-separated roles"); c.add_argument("--phase", required=True)
     c.add_argument("--focus", default="", help="the agent's task text: spec files and requirement IDs named in it get full text, the rest a map")
     d = sub("diff-context"); d.add_argument("--base"); d.add_argument("--phase")
@@ -5120,7 +5141,7 @@ def main(argv=None):
         return res["_rc"]
     if a.cmd in INTERACTIVE_CMDS:              # checked before the graph is opened: a disabled project pays nothing
         on, src = interactive_policy(os.path.abspath(a.root))
-        if not on:
+        if not on and (a.cmd == "status" or not src.startswith("default")):      # find: only an explicit "off" stops it
             print(f"interactive graph disabled ({src}) — explore normally")
             return INTERACTIVE_RC
     if a.cmd == "policy":                       # no graph needed

@@ -90,9 +90,9 @@ def main():
         line = short(lines[0]) if len(lines) == 1 else ("Several agents with your role start now, one per component. Take the ONE brief whose "
                "file name matches the spec or requirements in your prompt:\n" + "\n".join(map(short, lines)))
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext":
-              f"{line}\nOpen every file of your brief in your first turn with the Read tool, one call per file, all in one message. They hold "
-              f"the current text of docs/PROJECT_FACTS.md, docs/DECISIONS.md, the requirements, spec sections and work list for your role in "
-              f"phase {n}. That covers any instruction to read those documents first, so don't open or `cat` them, and don't run `context` or "
+              f"{line}\nOpen every file of your brief in your first turn with the Read tool, one call per file, all in one message. "
+              f"Every document after HOLDS is in it word for word, as it is now in phase {n}, with line numbers: don't open or `cat` it as "
+              "well, even when your prompt or your agent file names it. Don't run `context` or "
               "`diff-context` again. For a fix or a re-review, read only the parts that the findings name."}}))
     except Exception as e:                                  # noqa: BLE001 — a bug here must never stop an agent
         try:

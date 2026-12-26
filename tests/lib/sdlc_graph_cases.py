@@ -1130,8 +1130,11 @@ rc, out, _ = sg(F, "interactive")
 check("FS10", True, "unreadable" in out, "an unreadable graph-policy.json falls back to the default and says so")
 os.remove(os.path.join(F, "agent_state/config/graph-policy.json"))
 rc, out, _ = sg(F, "find", "FR-001", env={k: v for k, v in WARN.items() if k != "SDLC_GRAPH_INTERACTIVE"})
-check("FS10d", (5, True), (rc, out.startswith("interactive graph disabled (default)")),
-      "shipped default is OFF (the measured A/B missed the 20% saving bar): no file, no env → disabled, exit 5")
+check("FS10d", (0, True), (rc, "FR-001" in out), "shipped default: find is on for agents (no file, no env)")
+rc, out, _ = sg(F, "status", env={k: v for k, v in WARN.items() if k != "SDLC_GRAPH_INTERACTIVE"})
+check("FS10e", (5, True), (rc, out.startswith("interactive graph disabled (default)")), "shipped default: status is off, exit 5")
+rc, out, _ = sg(F, "find", "FR-001; FR-002", env=ON)
+check("FS10f", (0, True), (rc, "find FR-001" in out and "find FR-002" in out), "find runs several searches in one call")
 
 # schema change → full rebuild of the find index
 import sqlite3 as _sq

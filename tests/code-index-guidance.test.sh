@@ -36,7 +36,7 @@ ok "every agent and template is classified: brief or no brief" 'python3 - <<"PY"
 import glob, importlib.util, os, sys
 s = importlib.util.spec_from_file_location("g", ".claude/hooks/sdlc-graph.py"); g = importlib.util.module_from_spec(s); s.loader.exec_module(g)
 names = {os.path.basename(f).split(".")[0] for f in glob.glob(".claude/agents/core/*.md") + glob.glob(".claude/agents/templates/*.tmpl")}
-known = set(g.BRIEF_PARTS) | set(g.NO_BRIEF)
+known = (set(g.BRIEF_PARTS) - {"main_session"}) | set(g.NO_BRIEF)
 print("  unclassified:", sorted(names - known), "gone:", sorted(known - names), "both:", sorted(set(g.BRIEF_PARTS) & set(g.NO_BRIEF)))
 sys.exit(names != known or bool(set(g.BRIEF_PARTS) & set(g.NO_BRIEF)))
 PY'
@@ -63,8 +63,19 @@ ok "scoped brief: a developer gets its whole spec, not only the sections with te
 spawn unit_test_agent "Test FR-001 to FR-002"
 ok "scoped brief: requirement ranges in the prompt are understood" 'T=$(cat "$BD"/unit_test_agent__FR_001_FR_002_*.md); T2=$(spawn spec_writer "Write the spec for FR-002 to FR-003"; cat "$BD"/spec_writer__FR_002_FR_003_*.md); grep -q "beta requirement" <<<"$T2" && grep -q "gamma requirement" <<<"$T2" && ! grep -q "^[0-9]*| alpha" <<<"$T2"'
 ok "split: a small phase is one group; a large one is split with every spec in exactly one group" '(cd "$B"; python3 .claude/hooks/sdlc-graph.py split --phase 1 | grep -q "1 group" && [ "$(python3 .claude/hooks/sdlc-graph.py split --phase 1 --tokens 20 | grep -c "^group")" = 2 ])'
+ok "brief hook: says which documents the brief holds, before the agent opens anything" 'start spec_verifier | grep -q "HOLDS in full: .*specs/billing.md"'
+ok "main session brief: facts, and a map with line ranges instead of the documents" '(cd "$B"; python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents main_session >/dev/null; T=$(cat agent_state/graph/briefs/phase-1/main_session.md); grep -q "Map of docs/BRD.md" <<<"$T" && grep -q "^5-7   Totals" <<<"$T" && ! grep -q "billing text\|alpha" <<<"$T")'
+ok "index usage: a words search in the documents is a miss, a pattern or a count is not" 'python3 - <<PY
+import importlib.util
+s = importlib.util.spec_from_file_location("u", "scripts/index-usage.py"); u = importlib.util.module_from_spec(s); s.loader.exec_module(u)
+k = lambda c: [x for x, _ in u.calls("Bash", {"command": c}, "/p", set())]
+assert k("grep -n \"live region|hidden\" docs/BRD.md") == ["text"]
+assert k("grep -rnE \"BD-(32|33)\\b\" docs/BRD.md") == ["text"]
+assert k("grep -rnE \"^. TC-[A-Z0-9]+\" docs/BRD.md") == ["pattern"]
+assert k("grep -c FR-001 docs/BRD.md") == ["pattern"]
+PY'
 mkdir -p "$B/docs/design/phases/2"; printf '# Plan\n\nlater phase\n' > "$B/docs/design/phases/2/phase_context.md"; rm "$B/agent_state/graph/briefs/prepared.jsonl"
-ok "brief hook: the phase in the prompt wins over a later phase that already has documents" 'spawn brd_spec_reconciler "Reconcile phase 1"; start brd_spec_reconciler | grep -q "briefs/phase-1/brd_spec_reconciler.*in phase 1\."'
+ok "brief hook: the phase in the prompt wins over a later phase that already has documents" 'spawn brd_spec_reconciler "Reconcile phase 1"; start brd_spec_reconciler | grep -q "briefs/phase-1/brd_spec_reconciler.*in phase 1,"'
 touch "$B/agent_state/phases/1/gate.passed"; mkdir -p "$B/agent_state/phases/2"; touch "$B/agent_state/phases/2/gate.passed"
 ok "brief hook: re-checking a phase whose gate has passed still gets its brief" 'spawn plan_goal_verifier "Re-check docs/design/phases/1/PHASE_PLAN.md"; start plan_goal_verifier | grep -q "briefs/phase-1/plan_goal_verifier"'
 rm -r "$B/agent_state/phases/1/gate.passed" "$B/agent_state/phases/2" "$B/docs/design/phases/2"
