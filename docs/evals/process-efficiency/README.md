@@ -1,9 +1,9 @@
 # How efficient is the full process? Measured 2026-12-26
 
 **Result: the reworked process built the same product in about the same time, at two and a half times the cost, with no
-clear gain in quality.** The project index now does its job, and it wasn't what made the build slow or
-expensive. The process was: one decision debated three times, and problems found after the fixes instead of before them.
-Those causes are now fixed in the rules. The fixes haven't been tried in a full build yet.
+clear gain in quality.** Agents look things up better than before, but each one is also handed about twice
+as much text at the start, and more than twice as many agents ran. The main cause was one design decision that was wrong in the plan: it was debated
+three times and led to rounds of fixes. The rules now limit such repeats. The fixes haven't been tried in a full build yet.
 
 ## What was compared
 
@@ -43,6 +43,20 @@ round of tests and reviews finished in half the time. The 27 minutes gained were
 - **Late findings: the last 20 minutes.** Two skipped browser tests had no recorded reason, and the claim "our list of known
   limits is complete" was refuted twice. Each time, new commits made every level of tests run again.
 - **A reviewer that first ran after the fixes.** It found a real bug (a key pressed during loading was lost), which cost another round.
+
+## Why better look-ups didn't lower the total
+
+- **More agent runs: 22 became 49.** This explains most of the difference. Of the 27 extra runs, 11 were the debate, 7 were fixes and
+  re-checks, and 9 were spread over the other stages. An average run cost $1.38 instead of $1.17.
+- **Bigger starting packs.** Each agent now gets a brief with its specifications, facts and decisions quoted in full. Counted
+  with the documents opened besides it, that is about 25,000 tokens per agent, against 11,000 in the first build. The specifications were also 64%
+  longer. The look-up figures above don't show this, because they count only look-ups that missed the index.
+- **Context paid for twice.** An agent that waits more than five minutes for a command or an answer pays to load its context
+  again. That was about 1.6 million tokens (roughly $7), against 0.3 million in the first build.
+
+**The wrong decision started in the plan.** The first plan carried an error bound with every number. The second rounded each sum to 15 digits. That passed its
+random checks on decimals, but it fails on sums of fractions such as 1 - 1/3 - 1/3 - 1/3, which nobody had tried. A reviewer found it after the
+code was written, and three debates later the second build had arrived at the first one's idea, a bound on the error.
 
 ## Is the code of the second build better?
 

@@ -2,9 +2,9 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>How efficient is the full process? Measured 2026-12-26</title><style>body{font:16px/1.55 system-ui;max-width:900px;margin:40px auto;padding:0 16px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #ccc;padding:6px}</style></head><body>
 <h1>How efficient is the full process? Measured 2026-12-26</h1>
 <p><strong>Result: the reworked process built the same product in about the same time, at two and a half times the cost, with no
-clear gain in quality.</strong> The project index now does its job, and it wasn't what made the build slow or
-expensive. The process was: one decision debated three times, and problems found after the fixes instead of before them.
-Those causes are now fixed in the rules. The fixes haven't been tried in a full build yet.</p>
+clear gain in quality.</strong> Agents look things up better than before, but each one is also handed about twice
+as much text at the start, and more than twice as many agents ran. The main cause was one design decision that was wrong in the plan: it was debated
+three times and led to rounds of fixes. The rules now limit such repeats. The fixes haven't been tried in a full build yet.</p>
 <h2>What was compared</h2>
 <p>Two builds of phase 1 of the same calculator (a web app, four operations, keyboard, accessibility), each with every step
 of the process: tests on all levels, separate reviewers, acceptance, reconciliation in both directions, and the gate.
@@ -112,6 +112,19 @@ round of tests and reviews finished in half the time. The 27 minutes gained were
   limits is complete" was refuted twice. Each time, new commits made every level of tests run again.</li>
 <li><strong>A reviewer that first ran after the fixes.</strong> It found a real bug (a key pressed during loading was lost), which cost another round.</li>
 </ul>
+<h2>Why better look-ups didn't lower the total</h2>
+<ul>
+<li><strong>More agent runs: 22 became 49.</strong> This explains most of the difference. Of the 27 extra runs, 11 were the debate, 7 were fixes and
+  re-checks, and 9 were spread over the other stages. An average run cost $1.38 instead of $1.17.</li>
+<li><strong>Bigger starting packs.</strong> Each agent now gets a brief with its specifications, facts and decisions quoted in full. Counted
+  with the documents opened besides it, that is about 25,000 tokens per agent, against 11,000 in the first build. The specifications were also 64%
+  longer. The look-up figures above don't show this, because they count only look-ups that missed the index.</li>
+<li><strong>Context paid for twice.</strong> An agent that waits more than five minutes for a command or an answer pays to load its context
+  again. That was about 1.6 million tokens (roughly $7), against 0.3 million in the first build.</li>
+</ul>
+<p><strong>The wrong decision started in the plan.</strong> The first plan carried an error bound with every number. The second rounded each sum to 15 digits. That passed its
+random checks on decimals, but it fails on sums of fractions such as 1 - 1/3 - 1/3 - 1/3, which nobody had tried. A reviewer found it after the
+code was written, and three debates later the second build had arrived at the first one's idea, a bound on the error.</p>
 <h2>Is the code of the second build better?</h2>
 <p>About equal. Each build's calculation examples were run on the other's engine.</p>
 <ul>
