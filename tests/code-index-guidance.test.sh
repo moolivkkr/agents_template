@@ -48,14 +48,8 @@ ok "brief hook: other agents get nothing" '[ -z "$(hook general-purpose; hook br
 ok "brief hook: twelve agents starting together all get one" '
   for a in unit_test_agent ui_test_agent code_reviewer_I code_reviewer_II security_reviewer spec_impl_reconciler dependency_scanner acceptance_test_agent ui_standards_auditor accessibility_auditor code_quality_verifier test_runner; do hook $a > "$W/h.$a" & done; wait
   [ "$(cat "$W"/h.* | grep -c "BRIEF ")" = 12 ] && [ ! -e "$B/agent_state/graph/briefs-errors.log" ]'
-# a re-review opens what it needs; a first review, or a mention of a re-review in passing, opens everything
-spawn2() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","session_id":sys.argv[3],"tool_name":"Agent","tool_input":{"subagent_type":sys.argv[1],"prompt":sys.argv[2]}}))' "$1" "$2" "$3" | CLAUDE_PROJECT_DIR="$B" python3 "$B/.claude/hooks/agent-brief.py"; }
-start2() { printf '{"hook_event_name":"SubagentStart","session_id":"%s","agent_type":"%s"}' "$2" "$1" | CLAUDE_PROJECT_DIR="$B" python3 "$B/.claude/hooks/agent-brief.py"; }
-ok "brief hook: MODE: re-review opens the first part and what the diff touches" 'spawn2 code_reviewer_I "Review phase 1 again.
-MODE: re-review" r1; start2 code_reviewer_I r1 > "$W/r1"; grep -q "This is a re-review" "$W/r1" && ! grep -q "Open every file" "$W/r1"'
-ok "brief hook: a first review still opens the whole brief" 'spawn2 code_reviewer_I "Review phase 1. A MODE: re-review follows later" r2; start2 code_reviewer_I r2 > "$W/r2"; grep -q "Open every file" "$W/r2" && ! grep -q "This is a re-review" "$W/r2"'
-ok "orchestrator: re-reviews are marked, no fix round before the last first review, test changes checked before 3v" '
-  O=.claude/commands/develop-orchestrator.md; [ "$(grep -c "MODE: re-review" $O)" -ge 3 ] && grep -q "No fix round before the last first review" $O &&
+ok "orchestrator: no fix round before the last first review, test changes checked before 3v" '
+  O=.claude/commands/develop-orchestrator.md; grep -q "No fix round before the last first review" $O &&
   [ "$(grep -n "^### Before 3v" $O | cut -d: -f1)" -lt "$(grep -n "^### Wave 3 Verification" $O | cut -d: -f1)" ]'
 ok "gate: final claims are requirements, and a refuted requirement still blocks" 'grep -q "as a requirement the product must meet" .claude/skills/core/gate-verification.md && grep -q "Majority-refute → the item fails" .claude/skills/core/gate-verification.md'
 # the early test-change check, exactly as the orchestrator prints it

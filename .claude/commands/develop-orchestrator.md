@@ -1256,11 +1256,7 @@ For each report with BLOCKING findings:
      screens, the tier's test agent for tests) with the findings, the Test Failure Recovery
      Guardrails and the Wave 2A RULES + BUILD GATE. Never a generic "fix it" agent: it has no skill
      packs and no guardrails (board review DEV-08).
-  2. Re-spawn ONLY the reviewer/reconciler that raised them, with `MODE: re-review` on its own line in the prompt, its
-     first report and `git diff <sha of that report>..HEAD`. It re-checks every earlier finding and reviews the whole
-     diff and what that reaches as new code. Its brief then tells it to open the parts it needs instead of
-     all of it. Leave `MODE: re-review` out for `spec_test_reconciler`, and for any reviewer when the specs changed
-     or the fix replaced most of what it reviewed: those get a full review. Code changed, so the test evidence is
+  2. Re-spawn ONLY the reviewer/reconciler that raised them. Code changed, so the test evidence is
      now stale; Wave 5v refreshes it before the gate (the gate rejects stale evidence).
   3. Repeat max 2 rounds per report. If still BLOCKING after 2 rounds → carry to Wave 5 as a
      classified failure, or, if architectural, raise a debate yourself (child-returns.md § Escalating yourself).
@@ -1394,7 +1390,7 @@ When anything is stale: step 1, then steps 2, 3 and 5 together, then step 4 last
    `sdlc-graph.py gate --tc-only --results reports/test_results.json reports/acceptance_report.json reports/performance_results.json reports/e2e_results.json [reports/mobile_e2e_results.json …] --diff-base …`.
    Otherwise the gate reads a Wave 4 inventory in which acceptance/performance rows are still UNTESTED.
 5. **Re-review security** (SEC-07) when code changed after Wave 4. Re-spawn `security_reviewer`
-   (subagent_type: security_reviewer), with `MODE: re-review` on its own line, scoped to
+   (subagent_type: security_reviewer) scoped to
    `git diff $(cat $P/wave4_sha)..HEAD -- . ':(exclude)agent_state'`, then re-run its fix loop if it
    finds anything.
 
