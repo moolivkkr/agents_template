@@ -3031,6 +3031,30 @@ def req_ids(text):
     return out
 
 
+# These compare a component with its rules, not with its tests: spec_test_reconciler and the test agents keep every row
+NO_TEST_ROWS = ("code_reviewer_I", "code_reviewer_II", "spec_impl_reconciler")
+
+
+def without_test_rows(g, rel):
+    """[(start, end)] of a long spec without its test-case table rows + the runs left out, or (None, []) when it is short."""
+    ls = doc_lines(g, rel)
+    if sum(len(l) + 1 for l in ls) <= SMALL_SPECS_CHARS:
+        return None, []
+    runs = []
+    for n, l in enumerate(ls, 1):
+        if re.match(r"\s*\|[\s*`]*TC-[A-Z0-9]+-\d", l):
+            if runs and runs[-1][1] == n - 1:
+                runs[-1][1] = n
+            else:
+                runs.append([n, n])
+    keep, at = [], 1
+    for s, e in runs:
+        if s > at:
+            keep.append((at, s - 1))
+        at = e + 1
+    return (keep + ([(at, len(ls))] if at <= len(ls) else []), runs) if runs else (None, [])
+
+
 def brief_decisions(g, focus, ids):
     """[(start, end)] of a long decision ledger for one component + the headings left out. In full: decisions its spec cites, that name
     the component or one of its requirements, or that cite or amend such a decision. The rest keep their heading, which states the ruling."""
@@ -3119,6 +3143,7 @@ def write_brief(g, a, phase, role):
     add("docs/DECISIONS.md", spans)
     left = []
     specs = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') AND phase=? ORDER BY file", phase) if d["file"].endswith(".md")]
+    no_tc = {f: without_test_rows(g, f) for f in focus} if role in NO_TEST_ROWS else {}
     for x in parts:
         if x == "ctx":
             add(f"{P}/phase_context.md")
@@ -3134,7 +3159,7 @@ def write_brief(g, a, phase, role):
             add("docs/BRD.md", spans)
         elif x == "specs":
             for f in focus or specs:
-                add(f)
+                add(f, no_tc.get(f, (None,))[0])
             add(f"{P}/DESIGN_INDEX.md")
             if focus:
                 for f in [f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md"]:
@@ -3142,7 +3167,7 @@ def write_brief(g, a, phase, role):
         elif x == "small":                                 # the specs in full when they are its component's or short; else line ranges
             if focus or sum(len(l) + 1 for f in specs for l in doc_lines(g, f)) <= SMALL_SPECS_CHARS:
                 for f in focus or specs:
-                    add(f)
+                    add(f, no_tc.get(f, (None,))[0])
         elif x == "short":                                 # they opened these in full from a map: quote them when they are short
             for f in (f"{P}/PHASE_PLAN.md", f"{P}/phase_context.md", "docs/IMPLEMENTATION_GUIDELINES.md"):
                 if have(f) and sum(len(l) + 1 for l in doc_lines(g, f)) <= SHORT_DOC_CHARS:
@@ -3157,7 +3182,7 @@ def write_brief(g, a, phase, role):
         elif x in ("spans", "diff"):
             if x == "spans" and focus:                     # one component: its whole spec, not only the sections with test rows
                 for f in [*focus, f"{P}/specs/data-contracts.md"]:
-                    add(f)
+                    add(f, no_tc.get(f, (None,))[0])
             c = argparse.Namespace(**{**vars(a), "agent": role, "phase": str(phase), "base": None})
             res = cmd_diff_context(g, c) if x == "diff" else cmd_context(g, c)
             for key in [k for k in res if k.startswith("spec_sections_to_read")]:
@@ -3170,7 +3195,7 @@ def write_brief(g, a, phase, role):
                         prev = next((b for b in range(len(inc)) if inc[b][0] == m.group(1)), None)
                         if prev is None:
                             add(m.group(1), sorted(set(sp)) or None)
-                        elif not inc[prev][1]:             # more sections of a file already in the brief
+                        elif not inc[prev][1] and m.group(1) not in focus:             # more sections of a file already in the brief
                             body[prev] += "\n…\n" + "\n…\n".join(brief_lines(g, m.group(1), s, e) for s, e in sp)
             for k in ("read_first", "note", "whole_specs_dir_tokens", "spec_sections_tokens"):
                 res.pop(k, None)
@@ -3203,6 +3228,11 @@ def write_brief(g, a, phase, role):
              if have(f) and f not in got]
     for f in maps + whole + other:
         body.append(f"## Map of {f} (not quoted here: open the sections you need by line range)\n\n{doc_map(g, f)}")
+    for f, (_, runs) in no_tc.items():
+        if runs:
+            tc = lambda n: re.search(r"TC-[A-Z0-9]+-\d+", doc_lines(g, f)[n - 1]).group(0)
+            body.append(f"## Map of the test cases in {f} (everything else of it is quoted above; open rows by line range when a rule is unclear)\n\n"
+                        + "\n".join(f"{s}-{e} {tc(s)} to {tc(e)}" for s, e in runs))
     if other_d:
         body.append("## Map of the other decisions in docs/DECISIONS.md (settled too: each heading is the ruling; open one by line range when your work touches it)\n\n"
                     + "\n".join(f"{s}-{e} {doc_lines(g, 'docs/DECISIONS.md')[s - 1].lstrip('# ')}" for s, e, _ in other_d))

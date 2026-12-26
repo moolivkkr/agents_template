@@ -72,6 +72,11 @@ PY
 lb() { python3 .claude/hooks/sdlc-graph.py brief --root "$L" --phase 1 --agents "$1" --focus "$2" | tr ' ' '\n' | grep briefs/ | sed "s#^#$L/#" | xargs cat; }
 ok "scoped brief: BRD table rows of other requirements are listed by line, its own, ranges and NFR rows are quoted" 'T=$(lb code_reviewer_I "Component: orders"); for x in own-row range-row plain-row nfr-row; do grep -q "$x" <<<"$T" || exit 1; done; ! grep -q other-row <<<"$T" && grep -q "table rows about FR-002" <<<"$T"'
 ok "scoped brief: decisions that are cited, name the component or its requirement, or amend one stay in full; the others keep their ruling" 'T=$(lb code_reviewer_I "Component: orders"); for x in intro-line cited-text named-text requirement-text amending-text; do grep -q "$x" <<<"$T" || exit 1; done; ! grep -q "unrelated-text" <<<"$T" && grep -qE "^[0-9]+-[0-9]+ D-003 Other" <<<"$T"'
+python3 - "$L" <<'PY'
+import sys
+open(sys.argv[1] + "/docs/design/phases/1/specs/ledger.md", "w").write("# Spec: Ledger\n\nCovers FR-001.\n\n## Rules\nrule-text\n" + "long rule text here\n" * 6000 + "\n## Tests\n| ID | Case |\n|---|---|\n| TC-UNIT-10001 | row-one |\n| TC-UNIT-10002 | row-two |\n\n## After\nafter-text\n")
+PY
+ok "scoped brief: test rows of a long spec are listed by line for the code reviewers, quoted for the test check" 'T=$(lb code_reviewer_I "Component: ledger"); grep -q rule-text <<<"$T" && grep -q after-text <<<"$T" && ! grep -q row-one <<<"$T" && grep -q "TC-UNIT-10001 to TC-UNIT-10002" <<<"$T" && U=$(lb spec_test_reconciler "Component: ledger") && grep -q row-two <<<"$U"'
 ok "whole-phase brief: every decision and table row is quoted" 'T=$(lb code_reviewer_I "Review phase 1"); grep -q "unrelated-text2" <<<"$T" && grep -q other-row <<<"$T"'
 # a developer in its own worktree: queries answer from its own code, its brief has full paths
 ( cd "$B" && git init -q . && printf 'agent_state/\n' > .gitignore && git add -A && git -c user.name=t -c user.email=t@t commit -qm x && git worktree add -q --detach agent_state/phases/1/tasks/t-1 )
