@@ -59,7 +59,7 @@ import json, sys
 out, second = sys.argv[1], sys.argv[2]; bf = "agent_state/graph/briefs/phase-1/unit_test_agent.md"
 u = lambda i, c: json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z", "message": {"id": i, "usage": {"input_tokens": 9}, "content": [{"type": "tool_use", "id": i, "name": "Bash", "input": {"command": c}}]}})
 r = lambda i, t: json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": i, "content": t}]}})
-open(out, "w").write("\n".join([json.dumps({"attachment": "BRIEF unit_test_agent: " + bf})] + ([u("a", "cat " + bf), r("a", "## docs/BRD.md\n")] if second != "unread" else []) + [u("b", second), r("b", "x")]))
+open(out, "w").write("\n".join([json.dumps({"attachment": "BRIEF unit_test_agent: " + bf})] + ([u("a", "cat " + bf), r("a", "## docs/BRD.md\n")] if second != "unread" else []) + [u("b", second), r("b", "x" * 20000)]))
 PY
 echo "{\"agentType\":\"unit_test_agent\"}" > "${1%.jsonl}.meta.json"; }
 use() { python3 scripts/index-usage.py "$B" --logs "$W/logs"; }
@@ -67,4 +67,25 @@ log "$L/agent-1.jsonl" "ls src"; ok "index-usage: brief read, nothing re-read �
 log "$L/agent-1.jsonl" unread; ok "index-usage: brief not read → problem" '! use > "$W/u" && grep -q "brief not read" "$W/u"'
 head -c 20000 /dev/zero | tr "\0" x >> "$B/docs/BRD.md"; log "$L/agent-1.jsonl" "cd $B; cat docs/BRD.md"
 ok "index-usage: a document from the brief read again → problem" '! use > "$W/u" && grep -q "re-read docs/BRD.md" "$W/u"'
+python3 - "$L/agent-2.jsonl" "$B" <<"PY"
+import json, sqlite3, sys, os
+out, root = sys.argv[1:]; rows = []
+def call(i, cmd, res):
+    rows.append({"type": "assistant", "timestamp": "2026-01-02T00:00:00Z", "message": {"id": i, "usage": {"input_tokens": 1000}, "content": [{"type": "tool_use", "id": i, "name": "Bash", "input": {"command": cmd}}]}})
+    r = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": i, "content": res}]}}
+    rows.extend([r, r])                                     # real logs repeat results
+name = "loadTotals"
+db = sqlite3.connect(root + "/agent_state/graph/graph.sqlite"); db.execute("INSERT INTO nodes(id, kind, name, file) VALUES ('s1', 'symbol', ?, 'src/totals.ts')", (name,)); db.commit()
+call("a", "cat docs/PROJECT_FACTS.md", "x" * 4000)
+call("b", f"grep -rn '{name}' src", "y" * 400)
+call("c", "grep -n 'FR-001' docs/BRD.md | head", "z" * 400)
+call("d", "npm test | grep FAIL; grep -rn 'TODO' src; grep -n x run.log; grep -rn foo .claude/hooks", "ok")
+call("e", f"python3 .claude/hooks/sdlc-graph.py consumers {name}", "{}")
+open(out, "w").write("\n".join(map(json.dumps, rows)))
+PY
+echo "{\"agentType\":\"code_reviewer_I\",\"description\":\"Review phase 1\"}" > "$L/agent-2.meta.json"
+python3 scripts/index-usage.py "$B" --logs "$W/logs" --since 2026-01-02 --json > "$W/u.json"
+ok "index-usage: each kind of miss is counted once, by step; pattern, log and framework searches are not misses" '
+  jq -e ".steps[0].step == \"7 review\" and .steps[0].misses == {\"no brief\":1,\"unread\":0,\"re-read\":0,\"whole\":1,\"text\":1,\"code\":1} and .total.used == 1" "$W/u.json" >/dev/null || { jq .steps "$W/u.json"; false; }'
+ok "index-usage: a result the log repeats is read once" '[ "$(jq .total.read_tok "$W/u.json")" -lt 1300 ]'
 echo; echo "code-index-guidance: $((n-fail))/$n passed"; [ "$fail" -eq 0 ]

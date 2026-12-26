@@ -1750,6 +1750,10 @@ Gate: PASSED (score <N>) · <date> · <NN> agents · <duration>
 DECISIONS + execution.jsonl and rewrites `docs/WORKLOG.md`). Commit `docs/WORKLOG.md` and
 `docs/DECISIONS.md` with the gate.
 
+**Record how the index was used:** `python3 ~/.claude/scripts/startup/index-usage.py . --agents >
+agent_state/phases/${PHASE}/reports/index_usage.txt || true`. It reads the session logs and counts uses, misses and their cost per
+step. Report its TOTAL and "used the index" lines with the phase result. It never blocks the gate.
+
 **4c. Promote phase decisions:** ensure every decision captured in
 `agent_state/phases/${PHASE}/decision-log.md` that has lasting scope has a `D-NNN` entry in
 `docs/DECISIONS.md` (debate/ADR agents do this automatically; sweep here for dev/reconciler

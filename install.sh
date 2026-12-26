@@ -131,7 +131,7 @@ echo "  ✅ hooks staged in $CLAUDE_DIR/hooks/startup/ (project copies made by n
 mkdir -p "$CLAUDE_DIR/scripts/startup"
 install -m 755 "$REPO_DIR/scripts/startup-autonomous-run.sh" "$CLAUDE_DIR/scripts/startup/startup-autonomous-run.sh"
 echo "  ✅ unattended /autonomous supervisor → $CLAUDE_DIR/scripts/startup/startup-autonomous-run.sh (docs/AUTONOMOUS_GUIDE.md §10)"
-for f in startup-project-update.sh startup-project-update.py graph-preflight.sh capability-check.sh; do
+for f in startup-project-update.sh startup-project-update.py graph-preflight.sh capability-check.sh index-usage.py; do
   install -m 755 "$REPO_DIR/scripts/$f" "$CLAUDE_DIR/scripts/startup/$f"
 done
 echo "  ✅ project updater → $CLAUDE_DIR/scripts/startup/startup-project-update.sh --project <dir> [--dry-run] (docs/SDLC_GRAPH.md)"
