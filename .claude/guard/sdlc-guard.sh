@@ -52,6 +52,9 @@ ARTIFACT_DIRS = set((POLICY or {}).get("artifact_dirs", [
 PROTECTED_WRITE = [os.path.realpath(os.path.expanduser(p)) for p in (POLICY or {}).get("protected_paths", [
     "~/.claude/settings.json", "~/.claude/settings.local.json", "~/.claude/hooks",
     "/Library/Application Support/ClaudeCode", "~/.config/sdlc-guard", "~/.kube", "~/.lima/_config"])]
+# Copies the guard makes before work is discarded (see save_copy); agents don't delete them.
+BACKUPS = os.path.join(os.path.realpath(HOME), ".claude", "sdlc-guard-backups")
+PROTECTED_WRITE.append(BACKUPS)
 # Credentials agents never read or copy. The policy's list is UNIONED with this baseline, so a policy
 # written by an older make-policy.py still covers the credential files added later (board review SEC-03).
 BASELINE_SECRETS = ["~/.kube/sdlc-lab-admin.yaml", "~/.kube/config", "~/.ssh", "~/.aws", "~/.config/gcloud",
@@ -322,14 +325,42 @@ def segments(s, env):
     return out
 
 VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+CAT_RE = re.compile(r"\$\((?:cat\s+|<\s*)([^\s$`()|;&<>*?'\"]+)(?:\s+2>\s*/dev/null)?\)")
+LS_RE = re.compile(r"\$\(ls -1?dt?r?1? ([^\s$`()|;&<>'\"]+)(?:\s+2>\s*/dev/null)?\)")
+MKTEMP_RE = re.compile(r"\$\(mktemp((?:\s+[^()\s]+)*)\s*\)")
+TRIM_RE = re.compile(r"\$\{([A-Za-z_]\w*)(%%?|##?)([^}$`]*)\}")
 def expand(tok, env):
     def rep(m):
         name = m.group(1) or m.group(3)
         if name in env: return env[name]
         if m.group(2) is not None: return m.group(2)
         if name == "HOME": return HOME
+        if name == "RANDOM": return "0"
         return m.group(0)
-    return VAR_RE.sub(rep, tok.replace("~/", HOME + "/", 1) if tok.startswith("~/") else tok)
+    def trim(m):                                         # ${F%-d}, ${F##*/}
+        v, op, pat = env.get(m[1]), m[2], m[3]
+        if v is None or "$" in v: return m[0]
+        cuts = range(len(v) + 1)
+        if op[0] == "%": return next((v[:k] for k in (cuts if op == "%%" else reversed(cuts)) if fnmatch.fnmatchcase(v[k:], pat)), v)
+        return next((v[k:] for k in (reversed(cuts) if op == "##" else cuts) if fnmatch.fnmatchcase(v[:k], pat)), v)
+    def cat(m):
+        """`S=$(cat /tmp/dir-name)`: the folder name an earlier command wrote down. One short line, never a secret."""
+        p = os.path.join(CWD, os.path.expanduser(m[1]))
+        try:
+            if secret_hit(m[1], CWD) or not os.path.isfile(p) or os.path.getsize(p) > 4096: return m[0]
+            t = open(p).read().rstrip("\n")
+        except Exception: return m[0]
+        return t if t and t.isprintable() and "$" not in t and "`" not in t else m[0]
+    def temp(m):                                         # a new folder: nothing is in it yet
+        return "/tmp/.sdlc-guard-mktemp" if all(a.startswith(("-", "/tmp/", "/private/tmp/")) or "/" not in a for a in m[1].split()) and "-p" not in m[1] else m[0]
+    t = tok.replace("~/", HOME + "/", 1) if tok.startswith("~/") else tok
+    if "$" not in t: return t
+    t = VAR_RE.sub(rep, TRIM_RE.sub(trim, t))
+    if "$(" not in t: return t
+    def ls(m):
+        hits = glob.glob(os.path.join(CWD, os.path.expanduser(m[1])))
+        return hits[0] if len(hits) == 1 else m[0]
+    return MKTEMP_RE.sub(temp, LS_RE.sub(ls, CAT_RE.sub(cat, t)))
 
 WRAPPERS = {"timeout", "time", "nice", "nohup", "stdbuf", "command", "builtin", "noglob", "exec", "caffeinate"}
 def strip_wrappers(argv, env):
@@ -846,12 +877,12 @@ def check_git(argv, env, cands=None):
     elif sub == "clean" and ("--force" in rest or any(r.startswith("-") and not r.startswith("--") and "f" in r for r in rest)) and not any(
             r == "--dry-run" or (re.match(r"^-[a-z]*n", r)) for r in rest):
         ignored = any(re.match(r"^-[a-zA-Z]*[xX]", r) for r in rest)
-        if git_loses(dirs, kinds=("??", "!!") if ignored else ("??",)): confirm("git clean -f deletes files that were never committed")
+        if git_loses(dirs, [r for r in rest if not r.startswith("-")], ("??", "!!") if ignored else ("??",)): confirm("git clean -f deletes files that were never committed")
     elif (sub == "checkout" and ("--" in rest or "." in rest or "-f" in rest or "--force" in rest)) or (
             sub == "restore" and ("--staged" not in rest or "--worktree" in rest)):
         paths = [r for r in (rest[rest.index("--") + 1:] if "--" in rest else rest) if not r.startswith("-")]
         if git_loses(dirs, [] if "-f" in rest or "--force" in rest else paths): confirm(f"git {sub} overwrites uncommitted changes")
-    elif sub == "stash" and rest[:1] in (["drop"], ["clear"]): confirm("git stash drop/clear deletes stashed work")
+    elif sub == "stash" and rest[:1] == ["clear"]: confirm("git stash clear deletes all stashed work")      # drop prints the commit it can be restored from
     elif sub in ("filter-branch", "filter-repo") or (sub == "reflog" and rest[:1] == ["expire"]):
         confirm(f"git {sub} rewrites history and removes the copy it could be restored from")
 
@@ -865,21 +896,72 @@ def git_status(d, paths=(), ignored=False):
     except Exception:
         return None
 def git_loses(dirs, paths=(), kinds=None):
-    """True when the working tree holds uncommitted work the command would wipe (or git can't tell).
+    """True when the command would wipe uncommitted work and no copy of it could be saved.
     kinds: status codes that count; default is changed tracked files."""
+    lost = []
     for d in dirs:
-        if d and any(under(d, r) for r in safe_roots(None)): continue         # a scratch clone
-        st = git_status(d, paths, bool(kinds and "!!" in kinds)) if d else None
+        if d is None: return True
+        if any(under(d, r) for r in safe_roots(None)): continue               # a scratch clone
+        if not os.path.isdir(d): continue                                     # made by this very command
+        top = git_toplevel(d)
+        if not top: continue                                                  # not a repository: git changes nothing
+        st = git_status(d, paths, bool(kinds and "!!" in kinds))
         if st is None: return True
         for line in st:
-            code, p = line[:2], line[3:].strip('"')
+            code, p = line[:2], line[3:].split(" -> ")[-1].strip('"')
             if code == "!!" and set(p.strip("/").split("/")) & ARTIFACT_DIRS: continue
-            if (code in kinds) if kinds else (code not in ("??", "!!")): return True
-    return False
+            if (code in kinds) if kinds else (code not in ("??", "!!")): lost.append(os.path.join(top, p.rstrip("/")))
+    return not save_copy(lost)
+
+SAVE_FILES, SAVE_BYTES, SAVE_SECONDS = 2000, 100_000_000, 3
+KEEP_DAYS, KEEP_BYTES = 7, 2_000_000_000
+SAVED = set()
+def save_copy(paths):
+    """Copy files about to be discarded to ~/.claude/sdlc-guard-backups/<time>/<full path>, so the command can run
+    without asking (owner decision 2026-12-26). False when there is too much to copy quickly or a copy fails:
+    then the owner is asked. Kept for 7 days, 2 GB at most; only this account can read them."""
+    import shutil, time
+    paths = [p for p in dict.fromkeys(paths) if os.path.lexists(p) and p not in SAVED]
+    if not paths: return True
+    if os.environ.get("SDLC_GUARD_BACKUP") == "0": return False
+    t0, files, size = time.time(), [], 0
+    for p in paths:
+        walk = [(os.path.dirname(p), [], [os.path.basename(p)])] if os.path.islink(p) or not os.path.isdir(p) else os.walk(p)
+        for root, dirs, names in walk:
+            for n in names + [x for x in dirs if os.path.islink(os.path.join(root, x))]:
+                f = os.path.join(root, n)
+                try: st = os.lstat(f)
+                except OSError: return False
+                if (st.st_mode & 0o170000) not in (0o100000, 0o120000): continue      # sockets, pipes: nothing to keep
+                files.append(f); size += st.st_size
+                if len(files) > SAVE_FILES or size > SAVE_BYTES or time.time() - t0 > SAVE_SECONDS: return False
+    dest = os.path.join(BACKUPS, time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}-{size // 1024}k")
+    try:
+        os.makedirs(BACKUPS, 0o700, exist_ok=True); os.chmod(BACKUPS, 0o700)
+        for f in files:
+            to = dest + f
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            shutil.copy2(f, to, follow_symlinks=False)
+            if time.time() - t0 > 2 * SAVE_SECONDS: raise OSError("too slow")
+        SAVED.update(paths)
+        prune_copies(time.time())
+        return True
+    except Exception:
+        shutil.rmtree(dest, ignore_errors=True)
+        return False
+def prune_copies(now):
+    import shutil, time
+    total = 0
+    for n in sorted(os.listdir(BACKUPS), reverse=True):                        # newest first
+        m = re.match(r"^(\d{8}-\d{6})-\d+-(\d+)k$", n)
+        if not m: continue
+        total += int(m[2]) * 1024
+        if total > KEEP_BYTES or now - time.mktime(time.strptime(m[1], "%Y%m%d-%H%M%S")) > KEEP_DAYS * 86400:
+            shutil.rmtree(os.path.join(BACKUPS, n), ignore_errors=True)
 
 JUNK_NAMES = re.compile(r"^(\*?\.(pyc|pyo|orig|rej|log|tmp|bak|swp|o|class|map)|__pycache__|\.DS_Store|\*\.egg-info)$")
 def safe_roots(scratch):
-    return [os.path.realpath(p) for p in ["/tmp", "/private/tmp", "/var/folders", os.environ.get("TMPDIR", "/tmp")] + ([scratch] if scratch else [])]
+    return [os.path.realpath(os.path.expanduser(p)) for p in ["~/Library/Caches", "~/.cache", "/tmp", "/private/tmp", "/var/folders", os.environ.get("TMPDIR", "/tmp")] + ([scratch] if scratch else [])]
 def deletable(p, roots):
     """Deleting p loses nothing: temp, build output, already gone, or fully committed to git."""
     real = os.path.realpath(p)
@@ -895,6 +977,11 @@ def deletable(p, roots):
     if comps & ARTIFACT_DIRS: return True
     if os.path.lexists(os.path.join(real, ".git")): return False
     return git_status(top, [real], ignored=True) == []
+def too_big_to_guess(p):
+    """Home, anything directly in it, a system folder, a whole repository or its history: always the owner's call."""
+    real = os.path.realpath(p); home = os.path.realpath(HOME)
+    return under(home, real) or os.path.dirname(real) == home or not under(real, home) and real.count("/") < 3 \
+        or ".git" in real.split("/") or os.path.lexists(os.path.join(real, ".git"))
 def check_rm(argv, env, dirs, scratch):
     flags = [a for a in argv[1:] if a.startswith("-") and a != "-"]
     recursive = any(("r" in f.lstrip("-") or "R" in f) for f in flags if not f.startswith("--")) or "--recursive" in flags
@@ -911,10 +998,8 @@ def check_delete(targets, env, dirs, scratch, what):
         if re.match(r"^\$(\w+|\{\w+\})$", e):
             # the whole target is one variable: empty deletes nothing, and Claude Code's own delete check looks at it
             ask(f"{what} {t}: the folder is in a variable this command doesn't set"); continue
-        lead = re.split(r"[$`]", e, maxsplit=1)[0]
-        if lead != e and lead and ".." not in e and all((d or os.path.isabs(lead)) and any(
-                under(os.path.realpath(os.path.dirname(os.path.join(d or "/", lead + "x"))), r) and
-                os.path.realpath(os.path.dirname(os.path.join(d or "/", lead + "x"))) != r for r in roots) for d in dirs): continue   # /tmp/work/$x
+        if ".." not in e and re.match(r"^[^$`]*[^$`/~.][^$`]*[$`]", e):
+            e = re.sub(r"\$\([^()]*\)|`[^`]*`|\$\$|\$(\w+|\{[^}]*\})", "*", e)       # work/m-$n: whatever is called work/m-*
         if "$" in e or "`" in e:
             confirm(f"{what} '{t}': the folder is in a variable that isn't set in this command, so an empty one could delete the wrong place")
             continue
@@ -923,9 +1008,9 @@ def check_delete(targets, env, dirs, scratch, what):
                 confirm(f"{what} {t}: the folder it runs in isn't known"); break
             p = os.path.normpath(os.path.join(d or "/", e))
             hits = [p] if not any(c in p for c in GLOB_CHARS) else glob.glob(p)[:500] + ([os.path.dirname(p)] if len(glob.glob(p)) > 500 else [])
-            bad = next((h for h in hits if not deletable(h, roots)), None)
-            if bad:
-                confirm(f"{what} {t}: {bad} holds files that aren't committed anywhere, so they can't be brought back"); break
+            bad = [h for h in hits if not deletable(h, roots)]
+            if bad and (any(too_big_to_guess(h) for h in bad) or not save_copy(bad)):
+                confirm(f"{what} {t}: {bad[0]} holds files that aren't committed anywhere and are too many or too important to delete unasked"); break
 def check_find(argv, env, dirs, scratch):
     if not ("-delete" in argv or any(a in ("-exec", "-execdir") and argv[i + 1:i + 2] and os.path.basename(argv[i + 1]) == "rm"
                                      for i, a in enumerate(argv))): return
@@ -1147,8 +1232,8 @@ def check_gh(argv, env):
     grp, sub = (words + ["", ""])[:2]
     if grp == "auth" and (sub == "token" or (sub == "status" and any(x in ("-t", "--show-token") for x in args))):
         deny("gh auth token / --show-token prints the GitHub credential; agents never read it")
-    if (grp, sub) in (("repo", "delete"), ("release", "delete")) or (grp == "repo" and sub == "edit" and any(x.startswith("--visibility") for x in args)):
-        confirm(f"gh {grp} {sub} can't be undone (deletes it, or shows the code to everyone)")
+    if (grp, sub) in (("repo", "delete"), ("release", "delete")) or (grp == "repo" and sub == "edit" and any(x in ("public", "--visibility=public") for x in args)):
+        confirm(f"gh {grp} {sub} can't be undone (deletes it, or shows it to everyone)")
     if sub in GH_ASK.get(grp, ()):
         ask(f"gh {grp} {sub} changes credentials, repo settings or published artifacts (human approves)")
     if grp == "workflow" and sub == "run":

@@ -76,22 +76,31 @@ or waits for you. No single mechanism does this; each layer below catches what t
   API server may move between networks (Thunderbolt bridge or LAN) without breaking `kubectl`.
 - **Only what can't be undone prompts (*confirm*)** (owner decision 2026-12-26). In an unattended run with
   no one to ask, that means deny, and the PATH shims block it inside scripts (exit 126). It covers:
-  - uncommitted work: `git reset --hard`, `checkout --`, `restore`, `clean -f`, only when `git status` shows
-    something would be lost, plus `stash drop|clear`. Commits survive a rebase, revert, reset or `branch -D`
-    in the reflog, so those pass. So does everything in a scratch clone under a temp folder;
+  - uncommitted work, only when no copy could be saved (see the next point), plus `stash clear`. Commits
+    survive a rebase, revert, reset, `branch -D` or `stash drop`, so those pass. So does everything in a
+    scratch clone under a temp folder;
   - `main`/`master`: force-pushing, deleting, mirroring or pruning it, in any repo. Feature branches pass.
     `filter-branch`, `filter-repo` and `reflog expire` prompt;
-  - `rm -r` and `find -delete` on files that aren't committed anywhere. Temp folders, build output, files
-    that are fully committed and files that don't exist pass. `$VAR/x` prompts when the command never sets
-    `VAR`, because an empty one points at `/x`; `"${VAR:?}/x"` passes;
+  - `rm -r` and `find -delete` on home, a folder directly in it, a system folder, a whole repository or
+    `.git`; on more than a copy can hold; and on `$VAR/x` when the guard can't find out what `VAR` is. It reads
+    values set in the command, `$(cat file)` holding one line, `$(ls -d …)` with one match, and `$(mktemp -d)`;
   - data: destructive SQL and `dropdb`, except in dev/qa pods, `docker compose exec`, or a client that names
     localhost; `system prune --volumes`; volume deletion in another machine's Docker;
   - `aws` deletes, terminations and purges, writes to `ask_services`, `ask_actions`, prod-looking names;
   - `ssh` whose remote command is destructive;
   - `terraform apply|destroy|import`, `kind`/`k3d` cluster deletion, publishing a package, deleting a GitHub
-    repo or release, `gh api` DELETE, `gh repo edit --visibility`, `chmod 777` outside the project, and
+    repo or release, `gh api` DELETE, making a repo public, `chmod 777` outside the project, and
     `kubectl config view --raw`.
   - `git.trusted_repos` and this framework repo also skip the uncommitted-work prompts (2026-10-28).
+- **It saves a copy instead of asking** (owner decision 2026-12-26). Before `git reset --hard`, `checkout --`,
+  `restore`, `clean -f`, `rm -r` or `find -delete` discards files that aren't committed, the guard copies them to
+  `~/.claude/sdlc-guard-backups/<time>/<full path>` and lets the command run. To undo, copy them back.
+  - Up to 2,000 files, 100 MB and about 3 seconds per command; anything bigger prompts.
+  - Copies are kept for 7 days, 2 GB at most, readable by your account only. They can include files such as
+    `.env`. Agents can't delete the folder.
+  - A plain `rm file` (no `-r`), a script that deletes files itself, and staged versions that differ from the
+    file on disk are not copied.
+  - `SDLC_GUARD_BACKUP=0` turns this off and brings the prompts back.
 - **Everything else unusual passes** and is noted in `~/.claude/sdlc-guard-asks.log`: network calls to other
   hosts, `git remote add`, remote registries, `terraform plan`. The log is readable by your account only,
   masks secrets, leaves out noise and stays under about 2 MB. `SDLC_GUARD_ASK=prompt` makes these prompt.
@@ -123,7 +132,7 @@ allows (`npm ci --ignore-scripts`). See `.claude/skills/security/secure-coding.m
 `dependency_scanner` re-vets every dependency the phase added.
 
 The guard only ever returns *deny* or *ask*, never *allow*, so every other layer still applies. Its
-test table is `tests/sdlc-guard.test.sh` (626 cases, including 13 offline `vet-package.py` cases, 106
+test table is `tests/sdlc-guard.test.sh` (651 cases, including 13 offline `vet-package.py` cases, 106
 AWS cases and 15 default-mode passthrough cases).
 
 ## What still interrupts, and why (measured 2026-12-26)
@@ -140,8 +149,9 @@ answered with yes leave no trace, so they aren't counted.
 | sdlc-guard | 25 | named Docker contexts, existence checks and existing VMs pass (2026-12-26). The installed guard had been off since about 16 December, so this count is low |
 | Classifier gave no verdict | 16 | temporary; the call is repeated |
 
-On 60,000 distinct past commands (a sample of 402,000), the 2026-12-26 guard prompts for 103 where the one before it
-would have prompted for 333. No command crashed it.
+On 60,000 distinct past commands (a sample of 402,000), the 2026-12-26 guard prompts for 47 where the one before it
+would have prompted for about 330. 31 of the 47 read a folder name from a file that no longer exists, so the replay
+can't say whether they would have prompted; 16 would. No command crashed it.
 
 Still blocked: production and staging, credentials, `sudo`, changes to the guardrails, namespace and VM deletion, force-pushing `main`.
 
@@ -309,7 +319,7 @@ sudo install -m 644 -o root -g wheel .claude/guard/managed-settings.json "/Libra
 # 5. Verify, then start a NEW Claude Code session (hooks load at session start)
 claude doctor
 claude auto-mode config          # your environment/allow/hard_deny entries appear merged with $defaults
-bash tests/sdlc-guard.test.sh     # 626/626
+bash tests/sdlc-guard.test.sh     # 651/651
 ```
 
 **Why steps 3 and 4 are yours.** Claude Code's auto mode refuses to let an agent rewrite its own

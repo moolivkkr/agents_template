@@ -193,11 +193,11 @@ CASES = [
  ("G02", "allow","Bash", "git push origin phase-2-implementation"),
  ("G03", "ask",  "Bash", "git push --force origin main"),
  ("G04", "allow",  "Bash", "git -C ../other push -f origin feature-x"),
- ("G05", "ask",  "Bash", "git reset --hard HEAD~1"),
- ("G06", "ask",  "Bash", "git clean -fdx"),
- ("G07", "ask",  "Bash", "git checkout -- src/app.ts"),
+ ("G05", "allow","Bash", "git reset --hard HEAD~1"),
+ ("G06", "allow","Bash", "git clean -fdx"),
+ ("G07", "allow","Bash", "git checkout -- src/app.ts"),
  ("G08", "allow","Bash", "git checkout -b phase-3-implementation"),
- ("G09", "ask",  "Bash", "git stash drop"),
+ ("G09", "allow","Bash", "git stash drop"),
  ("G10", "allow","Bash", "git stash && npm test; git stash pop"),
  # --- rm
  ("R01", "allow","Bash", "rm -rf node_modules dist"),
@@ -427,7 +427,7 @@ PASSTHROUGH_CASES = [
  ("PT4", "allow","Bash", "terraform plan -out=tf.plan"),
  ("PT5", "allow","Bash", "bash infra/scripts/install-ocr-doc.sh && find . -name '*.go' | xargs grep -n TODO | awk -F: '{print $1}'"),
  ("PT6", "allow",  "Bash", "rm -rf src"),
- ("PT7", "ask",  "Bash", "git reset --hard HEAD~1"),
+ ("PT7", "allow","Bash", "git reset --hard HEAD~1"),
  ("PT8", "allow","Bash", "kubectl delete deploy api -n shop-dev"),
  ("PT9", "allow","Bash", "docker compose down -v"),
  ("PTF", "ask",  "Bash", "psql -h db.internal -U app -c 'DROP TABLE users'"),          # not a dev/qa exec
@@ -730,14 +730,37 @@ def work_cases(env):
     for cwd, rows in ((clean, [
         ("W01", "allow", "git reset --hard HEAD~1"), ("W02", "allow", "git checkout -- . && git restore src && git clean -fd"),
         ("W03", "allow", "rm -rf src"), ("W04", "allow", "rm -rf node_modules"), ("W05", "ask", "rm -rf data"), ("W06", "ask", "rm -rf ."),
-        ("W07", "ask", "rm -rf .git"), ("W08", "ask", "git clean -fdx"), ("W09", "ask", "cd .. && rm -rf clean"), ("W0A", "ask", "git stash drop"), ("W0E", "ask", "rm -rf $PWD"), ("W0F", "allow", "rm -rf $D"), ("W0G", "ask", "rm -rf $D/x"),
+        ("W07", "ask", "rm -rf .git"), ("W08", "ask", "git clean -fdx"), ("W09", "ask", "cd .. && rm -rf clean"), ("W0A", "ask", "git stash clear"), ("W0E", "ask", "rm -rf $PWD"), ("W0F", "allow", "rm -rf $D"), ("W0G", "ask", "rm -rf $D/x"),
         ("W0B", "allow", "git push --force origin feat"), ("W0C", "ask", "git push --force origin HEAD:main"), ("W0H", "ask", "cd ../dirty; git reset --hard"), ("W0D", "allow", "find src -name '*.txt' -delete")]),
       (dirty, [
         ("W11", "ask", "git reset --hard"), ("W12", "ask", "git checkout -- src/a.txt"), ("W13", "ask", "git restore ."), ("W14", "ask", "git clean -fd"),
         ("W15", "ask", "rm -rf src"), ("W16", "allow", "rm -rf node_modules"), ("W17", "allow", "git clean -nd"), ("W18", "allow", "git restore --staged ."),
         ("W19", "allow", "git rebase main; git revert abc; git reset --soft HEAD~1; git branch -D x"), ("W1A", "ask", "find . -name '*.txt' -delete"),
         ("W1B", "allow", "find . -name '*.pyc' -delete"), ("W1C", "ask", "for i in 1; do git reset --hard; done"), ("W1D", "ask", "cd $D && rm -rf src")])):
-        table([(c, w, "Bash", cmd) for c, w, cmd in rows], env, cwd=cwd, tag=f"[{os.path.basename(cwd)} repo] ")
+        table([(c, w, "Bash", cmd) for c, w, cmd in rows], dict(env, SDLC_GUARD_BACKUP="0"), cwd=cwd, tag=f"[{os.path.basename(cwd)} repo, no copies] ")
+    home = os.path.join(base, "home"); os.makedirs(os.path.join(home, "keep", "x")); open(os.path.join(home, "keep", "x", "f"), "w").write("1")
+    e = dict(env, HOME=home, SDLC_GUARD_BACKUP="1"); saved = os.path.join(home, ".claude", "sdlc-guard-backups")
+    names = os.path.join(W, "dirname"); open(names, "w").write(os.path.join(dirty, "work") + "\n")
+    os.makedirs(os.path.join(dirty, "work", "t")); open(os.path.join(dirty, "work", "t", "r.txt"), "w").write("run")
+    os.makedirs(os.path.join(dirty, "big")); [open(os.path.join(dirty, "big", str(i)), "w").close() for i in range(2001)]
+    table([(c, w, "Bash", cmd) for c, w, cmd in [
+        ("B01", "allow", "git checkout -- src/a.txt"), ("B02", "allow", "git clean -fd src data; git restore ."), ("B03", "allow", "rm -rf data"),
+        ("B04", "allow", f"S=$(cat {names}); rm -rf $S/t"), ("B05", "allow", "rm -rf work/m-$n wor$k"), ("B06", "ask", "rm -rf big"),
+        ("B07", "ask", "rm -rf ."), ("B08", "ask", "rm -rf .git"), ("B09", "ask", "rm -rf ~/keep"), ("B0A", "allow", "rm -rf ~/keep/x"),
+        ("B0B", "ask", "S=$(cat /nonexistent/f); rm -rf $S/t"), ("B0C", "deny", "rm -rf ~/.claude/sdlc-guard-backups"),
+        ("B0D", "allow", "D=$(mktemp -d); cd $D && rm -rf x"), ("B0E", "ask", "rm -rf /usr/local"), ("B0F", "allow", "git stash drop"), ("B0G", "ask", "git stash clear"),
+        ("B0H", "ask", "for d in src ~; do rm -rf $d; done"), ("B0I", "allow", "gh repo edit --visibility private"),
+        ("B0J", "allow", "S=~/keep/r-$(date +%s); rm -rf $S/x"), ("B0K", "ask", "rm -rf ~/$(whoami)*"), ("B0L", "allow", "S=$(ls -d work); rm -rf $S/t"),
+        ("B0M", "ask", "for f in 1; do rm -rf /$X; done")]],
+        e, cwd=dirty, tag="[copies on] ")
+    kept = {}
+    for d, _, fs in os.walk(saved):
+        for f in fs: kept[f] = open(os.path.join(d, f)).read()
+    check("B10", ("2", "1", "run"), (kept.get("a.txt"), kept.get("local.db"), kept.get("r.txt")), "what would be lost was copied first (changed, ignored, scratch files)")
+    check("B11", "0o700", oct(os.stat(saved).st_mode & 0o777), "only this account can open the copies")
+    old = os.path.join(saved, "20200101-000000-1-1k"); os.makedirs(old)
+    open(os.path.join(dirty, "src", "a.txt"), "w").write("3"); run("Bash", {"command": "git checkout -- ."}, e, cwd=dirty)
+    check("B12", False, os.path.exists(old), "copies older than 7 days are removed")
 
 
 def log_cases(env):
@@ -814,7 +837,7 @@ def check(cid, want, got, label, why=""):
 def main():
     # SDLC_GUARD_ASK=prompt: soft asks surface as "ask" so the tables below test what the guard DETECTS;
     # PASSTHROUGH_CASES tests the default, where only confirm() verdicts prompt.
-    env = dict(os.environ, SDLC_GUARD_POLICY=POLICY, KUBECONFIG=PIN, SDLC_GUARD_ASK="prompt",
+    env = dict(os.environ, SDLC_GUARD_POLICY=POLICY, KUBECONFIG=PIN, SDLC_GUARD_ASK="prompt", SDLC_GUARD_BACKUP="0",   # work_cases turns copies on
                SDLC_GUARD_ASK_LOG=os.path.join(W, "asks.log"))
     # before anything below copies over the pinned file
     check("MP3", True, oct(os.stat(PIN).st_mode & 0o777) == "0o600", "make-policy writes the pinned kubeconfig mode 600")
