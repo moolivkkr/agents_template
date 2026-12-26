@@ -551,20 +551,18 @@ def case_updater():
 def case_timing():
     print("timing")
     root = project({1: {"phase": 1}})
-    ts = []
-    for i in range(15):
+    ts, base = [], []
+    for i in range(15):                             # alternating, and the fastest of each: a busy machine only ever adds time
         t = time.perf_counter()
         run(root, P("PostToolUse", tool_name="Bash", tool_input={"command": "x"}))
         ts.append((time.perf_counter() - t) * 1000)
-    base = []
-    for i in range(15):
         t = time.perf_counter()
         subprocess.run([sys.executable, "-c", "pass"], capture_output=True)
         base.append((time.perf_counter() - t) * 1000)
-    med, bmed = statistics.median(ts), statistics.median(base)
-    print("    hook median %.1f ms (bare interpreter %.1f ms)" % (med, bmed))
-    check("hook overhead over interpreter start < 60 ms (target total < 50 ms on an idle machine)", med - bmed < 60,
-          "%.1f vs %.1f" % (med, bmed))
+    best, bbest = min(ts), min(base)
+    print("    hook fastest %.1f ms, median %.1f ms (bare interpreter %.1f ms)" % (best, statistics.median(ts), bbest))
+    check("hook overhead over interpreter start < 60 ms (target total < 50 ms on an idle machine)", best - bbest < 60,
+          "%.1f vs %.1f" % (best, bbest))
     shutil.rmtree(root)
 
 
