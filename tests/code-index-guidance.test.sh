@@ -60,6 +60,19 @@ ok "scoped brief: own spec and requirement in full, the rest of the phase as a m
 spawn spec_verifier "Verify docs/design/phases/1/specs/billing.md"
 ok "scoped brief: agents with one role that start together are each offered both, to take their own" 'start spec_verifier > "$W/o"; grep -q "Take the ONE brief" "$W/o" && grep -q spec_verifier__orders "$W/o" && grep -q spec_verifier__billing "$W/o"'
 ok "scoped brief: a developer gets its whole spec, not only the sections with test rows" 'spawn backend_developer "Build specs/billing.md"; cat "$BD"/backend_developer__billing_*.md | grep -q "billing text"'
+# a component's brief: table rows and decisions about other things become one line each, its own stay in full
+L="$W/l"; mkdir -p "$L/docs/design/phases/1/specs"; python3 - "$L" <<'PY'
+import sys
+L = sys.argv[1]; w = lambda p, t: open(f"{L}/docs/{p}", "w").write(t)
+w("BRD.md", "# BRD\n\n### FR-001: One\n- Phase: 1\nalpha\n\n### FR-002: Two\n- Phase: 1\nbeta\n\n## Matrix\n| ID | Test |\n|---|---|\n| FR-001 | own-row |\n| FR-002 | other-row |\n| FR-001 to FR-005 | range-row |\n| none | plain-row |\n| FR-002, NFR-SEC-001 | nfr-row |\n")
+d = lambda n, t, b: f"### D-{n:03d} {t}\n- decision: {b}\n" + "filler words here\n" * 90 + "\n"
+w("DECISIONS.md", "# Decisions\n\nintro-line\n\n" + d(1, "Cited", "cited-text") + d(2, "Limits", "the orders API retries, named-text") + d(3, "Other", "unrelated-text") + d(4, "Req", "FR-001 requirement-text") + d(5, "D-001 amended", "amending-text") + d(6, "Cache rule stays", "more unrelated-text2") * 14)
+w("design/phases/1/specs/orders.md", "# Spec: Orders\n\nCovers FR-001. See D-001.\n"); w("design/phases/1/specs/billing.md", "# Spec: Billing\n\nCovers FR-002.\n")
+PY
+lb() { python3 .claude/hooks/sdlc-graph.py brief --root "$L" --phase 1 --agents "$1" --focus "$2" | tr ' ' '\n' | grep briefs/ | sed "s#^#$L/#" | xargs cat; }
+ok "scoped brief: BRD table rows of other requirements are listed by line, its own, ranges and NFR rows are quoted" 'T=$(lb code_reviewer_I "Component: orders"); for x in own-row range-row plain-row nfr-row; do grep -q "$x" <<<"$T" || exit 1; done; ! grep -q other-row <<<"$T" && grep -q "table rows about FR-002" <<<"$T"'
+ok "scoped brief: decisions that are cited, name the component or its requirement, or amend one stay in full; the others keep their ruling" 'T=$(lb code_reviewer_I "Component: orders"); for x in intro-line cited-text named-text requirement-text amending-text; do grep -q "$x" <<<"$T" || exit 1; done; ! grep -q "unrelated-text" <<<"$T" && grep -qE "^[0-9]+-[0-9]+ D-003 Other" <<<"$T"'
+ok "whole-phase brief: every decision and table row is quoted" 'T=$(lb code_reviewer_I "Review phase 1"); grep -q "unrelated-text2" <<<"$T" && grep -q other-row <<<"$T"'
 # a developer in its own worktree: queries answer from its own code, its brief has full paths
 ( cd "$B" && git init -q . && printf 'agent_state/\n' > .gitignore && git add -A && git -c user.name=t -c user.email=t@t commit -qm x && git worktree add -q --detach agent_state/phases/1/tasks/t-1 )
 WT="$B/agent_state/phases/1/tasks/t-1"; printf 'def only_here():\n    return 1\n\n\ndef user():\n    return only_here()\n' > "$WT/w.py"

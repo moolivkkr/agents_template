@@ -3002,6 +3002,16 @@ def brief_requirements(g, phase, only=None):
         if rid in mine or not (mine or ph) or (ph and int(ph.group(1)) == phase) or (ph is None and not rid.startswith("FR")):
             continue                                       # an NFR with no phase applies to every phase
         drop.append((n, end)); left.append((rid, n, end))
+    if only:                                               # table rows about other requirements only (matrix, mapping, questions)
+        rows = [n for n, l in enumerate(ls, 1) if l.lstrip().startswith("|") and (r := req_ids(l)) and not r & only and "NFR-" not in l
+                and not any(s <= n <= e for s, e in drop)]
+        for n in rows:
+            if drop and drop[-1][1] == n - 1 and len(drop[-1]) == 3:
+                drop[-1] = (drop[-1][0], n, "rows")
+            else:
+                drop.append((n, n, "rows"))
+        left += [("rows", s, e) for s, e, *x in drop if x]
+        drop = [d[:2] for d in drop]
     keep, at = [], 1
     for s, e in sorted(drop):
         if s > at:
@@ -3010,6 +3020,34 @@ def brief_requirements(g, phase, only=None):
     if at <= len(ls):
         keep.append((at, len(ls)))
     return keep, left
+
+
+def req_ids(text):
+    """The FR IDs a text names, with ranges such as FR-030 to FR-035 or FR-030..035 written out."""
+    out = set()
+    for m in re.finditer(r"\b(FR-(?:[A-Z]+-)?)(\d+)(?:\s*(?:to|through|\.\.|…|–|—|-)\s*(?:\1)?(\d+)\b)?", text):
+        lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
+        out |= {f"{m.group(1)}{x:0{len(m.group(2))}d}" for x in range(lo, (hi if lo <= hi < lo + 200 else lo) + 1)}
+    return out
+
+
+def brief_decisions(g, focus, ids):
+    """[(start, end)] of a long decision ledger for one component + the headings left out. In full: decisions its spec cites, that name
+    the component or one of its requirements, or that cite or amend such a decision. The rest keep their heading, which states the ruling."""
+    rel = "docs/DECISIONS.md"
+    ls = doc_lines(g, rel)
+    heads = [(n, m.group(1)) for n, l in enumerate(ls, 1) if (m := re.match(r"^#{2,4}\s+(D-\d+)\b", l))]
+    if not focus or not heads or sum(len(l) + 1 for l in ls) <= SHORT_DOC_CHARS:
+        return None, []
+    text = {d: (n, heads[k + 1][0] - 1 if k + 1 < len(heads) else len(ls)) for k, (n, d) in enumerate(heads)}
+    body = {d: "\n".join(ls[s - 1:e]) for d, (s, e) in text.items()}
+    spec = "\n".join("\n".join(doc_lines(g, f)) for f in focus)
+    names = [n for f in focus for n in {os.path.basename(f)[:-3], os.path.basename(f)[:-3].split("-")[0]} if len(n) > 2]
+    names = re.compile(r"(?i)(?<![a-z0-9])(?:" + "|".join(re.escape(n).replace(r"\-", r"[-_ ]") for n in names) + r")(?![a-z0-9])")
+    mine = {d for d in body if re.search(rf"\b{d}\b", spec) or names.search(body[d]) or req_ids(body[d]) & ids}
+    mine |= {d for d in body if set(re.findall(r"\bD-\d+\b", ls[text[d][0] - 1])) & mine}        # "D-0xx amended": the later ruling
+    keep = [(1, heads[0][0] - 1)] + [text[d] for d in body if d in mine]
+    return [x for x in keep if x[0] <= x[1]], [(*text[d], d) for d in body if d not in mine]
 
 
 def doc_map(g, rel):
@@ -3076,8 +3114,9 @@ def write_brief(g, a, phase, role):
         inc.append((rel, spans == [(1, n)]))
         body.append(f"## {rel}" + ("" if spans == [(1, n)] else " (lines " + ", ".join(f"{s}-{e}" for s, e in spans) + ")")
                     + "\n\n" + "\n…\n".join(brief_lines(g, rel, s, e) for s, e in spans))
-    for rel in ("docs/PROJECT_FACTS.md", "docs/DECISIONS.md"):
-        add(rel)
+    add("docs/PROJECT_FACTS.md")
+    spans, other_d = brief_decisions(g, focus, ids) if have("docs/DECISIONS.md") else (None, [])
+    add("docs/DECISIONS.md", spans)
     left = []
     specs = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') AND phase=? ORDER BY file", phase) if d["file"].endswith(".md")]
     for x in parts:
@@ -3164,9 +3203,13 @@ def write_brief(g, a, phase, role):
              if have(f) and f not in got]
     for f in maps + whole + other:
         body.append(f"## Map of {f} (not quoted here: open the sections you need by line range)\n\n{doc_map(g, f)}")
+    if other_d:
+        body.append("## Map of the other decisions in docs/DECISIONS.md (settled too: each heading is the ruling; open one by line range when your work touches it)\n\n"
+                    + "\n".join(f"{s}-{e} {doc_lines(g, 'docs/DECISIONS.md')[s - 1].lstrip('# ')}" for s, e, _ in other_d))
     if left and "docs/BRD.md" not in maps:
         body.append("## Map of the other requirements in docs/BRD.md (open one by line range when your work touches it)\n\n"
-                    + "\n".join(f"{s}-{e} {doc_lines(g, 'docs/BRD.md')[s - 1].lstrip('# ')[:110]}" for _, s, e in left))
+                    + "\n".join(f"{s}-{e} " + (f"table rows about {', '.join(x[:3])}{f' and {len(x) - 3} more' if len(x) > 3 else ''}" if t == "rows" and (x := sorted(req_ids(' '.join(doc_lines(g, 'docs/BRD.md')[s - 1:e]))))
+                                else doc_lines(g, 'docs/BRD.md')[s - 1].lstrip('# ')[:110]) for t, s, e in left))
     rest = sorted(set(specs) - {i[0] for i in inc} - set(whole) - set(maps) - set(other))
     if rest:
         note.append("Specs with no part quoted here: " + ", ".join(rest) + ".")
@@ -3193,11 +3236,12 @@ def write_brief(g, a, phase, role):
         with open(os.path.join(g.root, rel), "w", encoding="utf-8") as f:
             f.write(c + "\n")
         paths.append(rel)
+    # 2 characters per token: measured on two projects (IDs, tables and line numbers split into many tokens), not the usual 4
     # said before the agent opens anything: it opens its brief and the files its prompt names in the same first turn
     held = [f for f, whole_ in inc if whole_ and "/" in f and f not in maps]
     part = [f for f, whole_ in inc if not whole_ and "/" in f and f not in maps]
     tell = lambda fs: ", ".join(f.replace(f"{P}/", "").replace(f"agent_state/phases/{phase}/", "") for f in fs)
-    return (f"BRIEF {role}: {' '.join(paths)} (~{sum(map(len, chunks)) // 4:,} tokens)" + (f" HOLDS in full: {tell(held)}" if held else "")
+    return (f"BRIEF {role}: {' '.join(paths)} (~{sum(map(len, chunks)) // 2:,} tokens)" + (f" HOLDS in full: {tell(held)}" if held else "")
             + (f"; the parts you need of: {tell(part)}" if part else "") + (f"; line ranges for: {tell(maps + whole + other)}" if maps + whole + other else ""))
 
 
