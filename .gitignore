@@ -14,3 +14,4 @@ __pycache__/
 agent_state/ledger/
 # agent-budget.py: per-subagent counters (skills/core/subagent-supervision.md)
 agent_state/budget/
+tests/.guard-work-*

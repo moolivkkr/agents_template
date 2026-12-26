@@ -45,6 +45,20 @@ and the line range of every section of the rest. Open sections by line range, an
 INDEX
 fi
 
+# The permission guard: a machine that has a guard policy but no working guard is told so (2026-12-26: it had been
+# off for ten days unnoticed). Asks the installed hook about a command it must refuse; nothing is run.
+if [ -f "$HOME/.config/sdlc-guard/policy.json" ]; then
+  guard="$HOME/.claude/hooks/sdlc-guard.sh"; why=""
+  if [ ! -f "$guard" ]; then why="its file is missing"
+  elif ! grep -qs "sdlc-guard.sh" "$HOME/.claude/settings.json" "/Library/Application Support/ClaudeCode/managed-settings.json"; then why="the settings don't start it"
+  elif printf '%s' '{"tool_name":"Bash","tool_input":{"command":"if true; then sudo true; fi"},"cwd":"/tmp"}' | bash "$guard" >/dev/null 2>&1; then why="it is an old version with known gaps"
+  fi
+  if [ -n "$why" ]; then
+    echo "PERMISSION GUARD NOT WORKING: $why. Tell the user in your first reply; they run ./install.sh --guard --settings in the startup-agents repo, then start a new session."
+    echo ""
+  fi
+fi
+
 # Nothing more to inject if both are empty.
 [ -n "$active_facts" ] || [ -n "$active_decisions" ] || exit 0
 

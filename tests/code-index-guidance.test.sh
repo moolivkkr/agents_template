@@ -21,9 +21,9 @@ ok "agents without the contract: none" '[ -z "$(grep -L "BEGIN operating-contrac
 
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/p/.claude/hooks"; cp .claude/hooks/sdlc-graph.py .claude/hooks/tc-inventory.py "$W/p/.claude/hooks/"
-ok "SessionStart: a project with no facts still gets the rule" '(cd "$W/p" && bash "$ROOT/.claude/hooks/inject-project-facts.sh") | names_all'
+ok "SessionStart: a project with no facts still gets the rule" '(cd "$W/p" && HOME="$W" bash "$ROOT/.claude/hooks/inject-project-facts.sh") | names_all'
 mkdir -p "$W/bare"
-ok "SessionStart: silent where the index is not installed" '[ -z "$(cd "$W/bare" && bash "$ROOT/.claude/hooks/inject-project-facts.sh")" ]'
+ok "SessionStart: silent where the index is not installed" '[ -z "$(cd "$W/bare" && HOME="$W" bash "$ROOT/.claude/hooks/inject-project-facts.sh")" ]'
 card() { (cd "$1" && printf '{"hook_event_name":"SubagentStart","agent_id":"a%s","agent_type":"%s","cwd":"."}' "$RANDOM" "$2" | python3 "$ROOT/.claude/hooks/agent-budget.py"); }
 for t in general-purpose Explore Plan; do ok "SubagentStart: $t gets the rule" 'card "$W/p" '"$t"' | names_all'; done
 ok "SubagentStart: a framework agent is not told twice" '! card "$W/p" code_reviewer_I | match_all -q "CODE INDEX"'

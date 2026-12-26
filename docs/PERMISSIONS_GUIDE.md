@@ -22,16 +22,15 @@ or waits for you. No single mechanism does this; each layer below catches what t
   - So does the admin credential copied into the pinned file.
   - Identity-override flags are refused: `--server`, `--token`, `--as`, `--kubeconfig` other than
     the pinned file.
-- **Writes need an explicit namespace** matching the policy patterns (default `*-dev`, `*-qa`).
+- **Writes need a namespace** (`-n`, or the pinned kubeconfig's default) matching the policy patterns (default `*-dev`, `*-qa`).
   - `default`, `kube-*` and anything prod-looking are never writable.
   - Namespace create/delete, cluster-scoped kinds, `drain` and `taint` are refused.
-  - Bulk deletes (`--all`, `-l`, `-k`) are refused at the prompt. The approved `env-reset.sh` does
-    those, confined by RBAC.
 - **Secrets are never read or copied.** Any command or Read/Grep/Glob naming these is denied:
   - the admin kubeconfig, `~/.kube/config`, `~/.ssh`, cloud credentials (`~/.aws`, `~/.config/gcloud`,
     `~/.azure`), `~/.docker/config.json`;
   - registry and forge tokens: `~/.config/gh`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`,
     `~/.git-credentials`; `~/.gnupg`; the keychain files in `~/Library/Keychains`.
+  - `ls`, `test`, `stat` and `du` pass: they say whether a file is there, not what it holds.
 
   Paths are matched after `~`/`$HOME`, brace (`~/.{ssh,aws}`) and glob expansion (`~/.s*/id_rsa`,
   `~/.ss?/…`, `~/**/id_rsa`), segment by segment the way the shell expands them. The policy's list is
@@ -75,42 +74,41 @@ or waits for you. No single mechanism does this; each layer below catches what t
   installed guard and policy. When the guard can't run, the shim says why instead of a bare "blocked".
 - **The cluster is identified by its CA (and the agent credential), not its address.** With a CA pin, the
   API server may move between networks (Thunderbolt bridge or LAN) without breaking `kubectl`.
-- **Destructive commands always prompt (*confirm*).** In an unattended run with no one to ask, that
-  means deny, and the PATH shims block them inside scripts (exit 126). They cover:
-  - outside trusted repos: `git reset --hard`, HEAD-moving resets, rebase, revert, force or delete
-    pushes, `clean -f`, checkout/restore over changes, `stash drop`, `branch -D`, history rewrites. In a
-    **trusted repo** (this framework repo, found by its own `.claude/guard/` sources, plus any
-    `git.trusted_repos` path in the policy) every git operation runs, except force-pushing, deleting or
-    mirroring `main`/`master` (owner decision 2026-10-28). `git.trust_framework: false` turns off the
-    framework default;
-  - `system prune --volumes` (every project's data). `compose down -v` and `docker volume rm|prune` on
-    local stacks are dev and pass (2026-10-28);
-  - `rm -r` outside `/tmp`, the scratchpad and build-artifact dirs; `find -delete` / `-exec rm`;
-  - destructive SQL and `dropdb`, except through `kubectl exec -n <app>-dev|<app>-qa` or
-    `docker compose exec` into a dev/qa database, which pass (2026-10-28);
-  - `aws` deletes, terminations, deregistrations and purges (`delete-*`, `terminate-*`, `s3 rm|rb`,
-    `s3 sync --delete`, …), writes to `ask_services` (IAM, Organizations, identity, EKS), `ask_actions`,
-    prod-looking names, and `aws configure set`;
-  - `ssh` whose remote command is destructive (`rm -r`, `kubectl delete`, `DROP`, `docker volume rm`,
-    `reboot`, `mkfs`, `dd of=`, force push, …);
-  - `terraform apply|destroy|import`, `kind`/`k3d` cluster deletion, `chmod 777`, publishing packages,
-    and `kubectl config view --raw`.
-- **Everything else unusual is a soft *ask*, logged and passed through** (owner decisions 2026-10-06 and
-  2026-10-07). The guard appends it to `~/.claude/sdlc-guard-asks.log` and lets the normal permission
-  flow decide, which with the default settings means it runs. `SDLC_GUARD_ASK=prompt` makes these
-  prompt again. They cover:
-  - network calls to non-local hosts (`curl`, `wget`, `ssh`, `scp`, `rsync`);
-  - interpreter one-liners and interpreter heredocs that name a non-local URL or a network API;
-  - `git remote add|set-url`, URL rewrites, and `git push` to a remote other than `origin`;
-  - remote registries (`docker push`, `crane`), `terraform plan|init|state`, commands the guard can't
-    parse, and `$VAR` command names.
+- **Only what can't be undone prompts (*confirm*)** (owner decision 2026-12-26). In an unattended run with
+  no one to ask, that means deny, and the PATH shims block it inside scripts (exit 126). It covers:
+  - uncommitted work: `git reset --hard`, `checkout --`, `restore`, `clean -f`, only when `git status` shows
+    something would be lost, plus `stash drop|clear`. Commits survive a rebase, revert, reset or `branch -D`
+    in the reflog, so those pass. So does everything in a scratch clone under a temp folder;
+  - `main`/`master`: force-pushing, deleting, mirroring or pruning it, in any repo. Feature branches pass.
+    `filter-branch`, `filter-repo` and `reflog expire` prompt;
+  - `rm -r` and `find -delete` on files that aren't committed anywhere. Temp folders, build output, files
+    that are fully committed and files that don't exist pass. `$VAR/x` prompts when the command never sets
+    `VAR`, because an empty one points at `/x`; `"${VAR:?}/x"` passes;
+  - data: destructive SQL and `dropdb`, except in dev/qa pods, `docker compose exec`, or a client that names
+    localhost; `system prune --volumes`; volume deletion in another machine's Docker;
+  - `aws` deletes, terminations and purges, writes to `ask_services`, `ask_actions`, prod-looking names;
+  - `ssh` whose remote command is destructive;
+  - `terraform apply|destroy|import`, `kind`/`k3d` cluster deletion, publishing a package, deleting a GitHub
+    repo or release, `gh api` DELETE, `gh repo edit --visibility`, `chmod 777` outside the project, and
+    `kubectl config view --raw`.
+  - `git.trusted_repos` and this framework repo also skip the uncommitted-work prompts (2026-10-28).
+- **Everything else unusual passes** and is noted in `~/.claude/sdlc-guard-asks.log`: network calls to other
+  hosts, `git remote add`, remote registries, `terraform plan`. The log is readable by your account only,
+  masks secrets, leaves out noise and stays under about 2 MB. `SDLC_GUARD_ASK=prompt` makes these prompt.
+- **The whole command is read, the way the shell reads it.** Quotes, comments, heredocs, `$(…)`, `if`, `for`,
+  `while`, `case`, `{ }`, functions and `bash -lc` are followed, and a note about one part never ends the
+  check of the rest. Before 2026-12-26 it did, so `curl …; sudo …` passed. A `for` loop over listed names is
+  checked with each name.
+- **It says when it isn't running.** At session start, a machine that has a guard policy but no working guard
+  gets a warning with the command that fixes it (`.claude/hooks/inject-project-facts.sh`).
 - **Denied outright:**
   - `sudo`;
   - cloud CLIs other than `aws`; `aws` without a LocalStack endpoint, unless the policy has
     `aws.anywhere` or the command runs inside a listed project (see
     [AWS for your projects](#aws-for-your-projects)); AWS credential-printing calls everywhere;
-  - remote Docker daemons;
-  - deleting or creating Lima VMs;
+  - `docker -H` and `DOCKER_HOST` pointing at another machine, and Docker contexts whose name says prod or
+    staging. Other contexts you set up are fine;
+  - deleting Lima VMs, or starting and stopping one whose name says prod;
   - `claude --dangerously-skip-permissions`;
   - `/deploy` or `/rollback` to staging or prod.
 
@@ -125,7 +123,7 @@ allows (`npm ci --ignore-scripts`). See `.claude/skills/security/secure-coding.m
 `dependency_scanner` re-vets every dependency the phase added.
 
 The guard only ever returns *deny* or *ask*, never *allow*, so every other layer still applies. Its
-test table is `tests/sdlc-guard.test.sh` (524 cases, including 13 offline `vet-package.py` cases, 106
+test table is `tests/sdlc-guard.test.sh` (626 cases, including 13 offline `vet-package.py` cases, 106
 AWS cases and 15 default-mode passthrough cases).
 
 ## What still interrupts, and why (measured 2026-12-26)
@@ -139,8 +137,11 @@ answered with yes leave no trace, so they aren't counted.
 | Claude Code's built-in delete check | 194 | can't be switched off by a rule; agents now write `"${T:?}"/…` or a literal path, which passes |
 | Deny rules in the settings | 68 | `pkill` (53) and `docker volume rm` (13) are lifted, with the old `prefix:*` spellings |
 | The user said no | 66 | — |
-| sdlc-guard | 25 | unchanged: remote Docker daemons, ledgers, credentials |
+| sdlc-guard | 25 | named Docker contexts, existence checks and existing VMs pass (2026-12-26). The installed guard had been off since about 16 December, so this count is low |
 | Classifier gave no verdict | 16 | temporary; the call is repeated |
+
+On 60,000 distinct past commands (a sample of 402,000), the 2026-12-26 guard prompts for 103 where the one before it
+would have prompted for 333. No command crashed it.
 
 Still blocked: production and staging, credentials, `sudo`, changes to the guardrails, namespace and VM deletion, force-pushing `main`.
 
@@ -308,7 +309,7 @@ sudo install -m 644 -o root -g wheel .claude/guard/managed-settings.json "/Libra
 # 5. Verify, then start a NEW Claude Code session (hooks load at session start)
 claude doctor
 claude auto-mode config          # your environment/allow/hard_deny entries appear merged with $defaults
-bash tests/sdlc-guard.test.sh     # 524/524
+bash tests/sdlc-guard.test.sh     # 626/626
 ```
 
 **Why steps 3 and 4 are yours.** Claude Code's auto mode refuses to let an agent rewrite its own

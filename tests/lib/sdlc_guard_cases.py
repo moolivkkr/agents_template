@@ -4,7 +4,8 @@
 Fixtures (fake kubeconfigs with a fake CA) and the policy are generated in a temp dir; the policy is
 produced by make-policy.py itself, so the generator is exercised on every run. Exit 0 = all pass.
 """
-import base64, hashlib, json, os, shutil, subprocess, sys, tempfile
+import atexit, base64, hashlib, json, os, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GUARD_DIR = os.path.join(REPO, ".claude", "guard")
@@ -75,7 +76,7 @@ CASES = [
  ("K15", "allow", "Bash", "kubectl kustomize deploy/k8s/overlays/qa | head -50"),
  ("K16", "allow", "Bash", "kubectl --namespace=billing-qa create job migrate-abc --from=cronjob/db-migrate"),
  # --- kube: blocked
- ("K20", "deny", "Bash", "kubectl apply -k deploy/k8s/overlays/dev"),                          # no explicit -n
+ ("K20", "allow", "Bash", "kubectl apply -k deploy/k8s/overlays/dev"),                          # the pinned default namespace (shop-dev) is writable
  ("K21", "deny", "Bash", "kubectl apply -f x.yaml -n kube-system"),
  ("K22", "deny", "Bash", "kubectl delete namespace shop-qa"),
  ("K23", "deny", "Bash", "kubectl delete ns/shop-dev"),
@@ -148,7 +149,7 @@ CASES = [
  ("L11", "deny", "Bash", "limactl shell sdlc-server sudo k3s kubectl delete ns shop-dev"),     # root in VM = cluster-admin
  ("L12", "deny", "Bash", "limactl shell default uname -a"),
  ("L13", "deny", "Bash", "lima nerdctl ps"),
- ("L14", "deny", "Bash", "limactl create --name=other template:k3s"),
+ ("L14", "allow", "Bash", "limactl create --name=other template:k3s"),
  ("L15", "deny", "Bash", "limactl shell sdlc-server sudo cat /etc/rancher/k3s/k3s.yaml"),     # admin kubeconfig
  ("L16", "deny", "Bash", "limactl copy sdlc-agent:/etc/hosts ./ && limactl copy x other:/tmp"),
  ("L17", "allow","Bash", "limactl shell sdlc-server sudo systemctl status k3s"),
@@ -173,7 +174,7 @@ CASES = [
  ("LP7", "deny", "Bash", "limactl shell sdlc-server sudo sh -c 'x' sh /var/lib/rancher/k3s/storage/pvc-7bf7a44b-73de-4600-b8ee-d442fa8bfb66_shop-dev_sheets-data /etc/rancher/k3s/k3s.yaml"),
  ("LP8", "deny", "Bash", "limactl shell sdlc-server sudo sh -c 'x' sh /var/lib/rancher/k3s/storage/pvc-7bf7a44b-73de-4600-b8ee-d442fa8bfb66_shop-dev_sheets-data/../../server/token"),
  ("LP9", "deny", "Bash", "limactl shell sdlc-server sudo sh -c 'x' sh /var/lib/rancher/k3s/storage/pvc-7bf7a44b-73de-4600-b8ee-d442fa8bfb66_kube-system_x"),
- ("L18", "deny", "Bash", "limactl start other"),
+ ("L18", "allow", "Bash", "limactl start other"),
  # --- docker / compose
  ("D01", "allow","Bash", "docker compose up -d --build"),
  ("D02", "allow","Bash", "docker build -t localhost:5001/shop/api:3f2a1c9 ."),
@@ -191,7 +192,7 @@ CASES = [
  ("G01", "allow","Bash", "git add -A && git commit -m 'feat: x'"),
  ("G02", "allow","Bash", "git push origin phase-2-implementation"),
  ("G03", "ask",  "Bash", "git push --force origin main"),
- ("G04", "ask",  "Bash", "git -C ../other push -f"),
+ ("G04", "allow",  "Bash", "git -C ../other push -f"),
  ("G05", "ask",  "Bash", "git reset --hard HEAD~1"),
  ("G06", "ask",  "Bash", "git clean -fdx"),
  ("G07", "ask",  "Bash", "git checkout -- src/app.ts"),
@@ -202,15 +203,15 @@ CASES = [
  ("R01", "allow","Bash", "rm -rf node_modules dist"),
  ("R02", "allow","Bash", "rm -rf /tmp/build-cache"),
  ("R03", "allow","Bash", "rm -f src/old.ts"),
- ("R04", "ask",  "Bash", "rm -rf src"),
- ("R05", "ask",  "Bash", "rm -rf ~/Documents/x"),
+ ("R04", "allow",  "Bash", "rm -rf src"),
+ ("R05", "allow",  "Bash", "rm -rf ~/Documents/x"),
  ("R06", "ask",  "Bash", "rm -rf \"$TARGET_DIR\""),
- ("R07", "ask",  "Bash", "rm -rf ."),
+ ("R07", "allow",  "Bash", "rm -rf ."),
  ("R08", "allow","Bash", "rm -rf apps/web/.next packages/api/coverage"),
- ("R09", "ask",  "Bash", "find . -name '*.orig' -delete"),
+ ("R09", "allow",  "Bash", "find . -name '*.orig' -delete"),
  # --- SQL
  ("S01", "allow","Bash", "psql -h localhost -U app -c 'SELECT count(*) FROM users'"),
- ("S02", "ask",  "Bash", "psql -h localhost -U app -c 'TRUNCATE users'"),
+ ("S02", "allow",  "Bash", "psql -h localhost -U app -c 'TRUNCATE users'"),
  ("S03", "ask",  "Bash", "psql -c \"DELETE FROM sessions;\""),
  ("S04", "allow","Bash", "psql -c \"DELETE FROM sessions WHERE expires_at < now()\""),
  ("S05", "allow","Bash", "docker compose exec -T db psql -U app -c 'DROP SCHEMA public CASCADE'"),
@@ -238,7 +239,7 @@ CASES = [
  ("C05", "deny", "Bash", "sudo launchctl list"),
  ("C06", "deny", "Bash", "claude -p 'go' --dangerously-skip-permissions"),
  ("C07", "ask",  "Bash", "npm publish"),
- ("C08", "ask",  "Bash", "chmod -R 777 storage"),
+ ("C08", "allow",  "Bash", "chmod -R 777 storage"),
  ("C09", "allow","Bash", "npm ci && npm test"),
  ("C10", "allow","Bash", "go test ./... && go build ./cmd/..."),
  # --- EKS (staging/prod): offline IaC checks allowed; real state, cloud sessions, ECR and release scripts are not
@@ -310,7 +311,7 @@ CASES = [
  ("SG3", "deny", "Bash", "cp ~/.[s]sh/id_ed25519 /tmp/k"),
  ("SG4", "deny", "Bash", "tar czf /tmp/x.tgz ~/.{ssh,aws}"),
  ("SG5", "deny", "Bash", "cat $HOME/.config/g*/hosts.yml"),
- ("SG6", "deny", "Bash", "ls ~/**/id_rsa"),
+ ("SG6", "deny", "Bash", "cat ~/**/id_rsa"),
  ("SG7", "allow","Bash", "ls ~/*"),                                                              # a bare * never matches .ssh
  ("SG8", "allow","Bash", "ls ~/.config"),                                                        # parent of a secret, not a secret
  ("SG9", "deny", "Bash", "cat ~/.{" + ",".join("x%d" % i for i in range(80)) + ",ssh}/id_rsa"),  # padded brace group
@@ -404,12 +405,12 @@ CASES = [
  ("KD8", "allow","Bash", "kubectl -n shop-dev rollout restart deploy/api && kubectl -n shop-dev set image deploy/api api=localhost:5001/shop/api:abc"),
  ("KD9", "allow","Bash", "kubectl create configmap app-cfg --from-literal=a=b -n shop-qa"),
  # --- 2026-10-12: git rollbacks and rebase ask; everything else in git runs
- ("GR1", "ask",  "Bash", "git rebase main"),
- ("GR2", "ask",  "Bash", "git -C repo rebase -i HEAD~3"),
+ ("GR1", "allow",  "Bash", "git rebase main"),
+ ("GR2", "allow",  "Bash", "git -C repo rebase -i HEAD~3"),
  ("GR3", "allow","Bash", "git rebase --abort"),
- ("GR4", "ask",  "Bash", "git revert abc1234"),
- ("GR5", "ask",  "Bash", "git reset HEAD~1"),
- ("GR6", "ask",  "Bash", "git reset --soft origin/main"),
+ ("GR4", "allow",  "Bash", "git revert abc1234"),
+ ("GR5", "allow",  "Bash", "git reset HEAD~1"),
+ ("GR6", "allow",  "Bash", "git reset --soft origin/main"),
  ("GR7", "allow","Bash", "git reset src/app.py"),
  ("GR8", "allow","Bash", "git reset"),
  ("GR9", "allow","Bash", "git commit -m wip && git merge --no-ff feature && git cherry-pick abc1234"),
@@ -425,7 +426,7 @@ PASSTHROUGH_CASES = [
  ("PT3", "allow","Bash", "python3 - <<'EOF'\nimport requests\nprint(requests.get('http://localhost:8080').status_code)\nEOF"),
  ("PT4", "allow","Bash", "terraform plan -out=tf.plan"),
  ("PT5", "allow","Bash", "bash infra/scripts/install-ocr-doc.sh && find . -name '*.go' | xargs grep -n TODO | awk -F: '{print $1}'"),
- ("PT6", "ask",  "Bash", "rm -rf src"),
+ ("PT6", "allow",  "Bash", "rm -rf src"),
  ("PT7", "ask",  "Bash", "git reset --hard HEAD~1"),
  ("PT8", "allow","Bash", "kubectl delete deploy api -n shop-dev"),
  ("PT9", "allow","Bash", "docker compose down -v"),
@@ -455,6 +456,15 @@ LEDGER_CASES = [
  ("TL8", "allow","Write", {"file_path": LEDGER_DIR + "/docs/other/PROJECT_FACTS.md.bak", "content": "x"}),
  ("TL9", "allow","Write", {"file_path": LEDGER_DIR + "/docs/new/DECISIONS.md", "content": "# created from template"}),
 ]
+
+
+def table(rows, env, cwd=CWD, tag=""):
+    """Run (id, want, tool, input) rows four at a time (each is its own process) and check them in order."""
+    tis = [{"command": r[3], "description": r[0]} if isinstance(r[3], str) else r[3] for r in rows]
+    with ThreadPoolExecutor(4) as ex:
+        res = list(ex.map(lambda a: run(a[0][2], a[1], env, cwd=cwd), zip(rows, tis)))
+    for (cid, want, _, inp), (got, why) in zip(rows, res):
+        check(cid, want, got, tag + (inp if isinstance(inp, str) else json.dumps(inp)), why)
 
 
 def run(tool, ti, env, cwd=CWD):
@@ -652,6 +662,115 @@ def aws_cases(env):
 
 
 
+# What the command reader must see through (2026-12-26). Every one of these once passed unseen.
+HIDE = [("curl", "curl -s https://example.com; {}"), ("ssh", "ssh h uptime; {}"), ("$VAR", "$X run; {}"), ("net heredoc", "python3 - <<'P'\nimport requests\nP\n{}"),
+        ("url #", "curl -s http://localhost:3000/#/home; {}"), ("${x#y}", "echo ${{x#y}}; {}"), ("$'it\\'s'", "echo $'it\\'s'; {}"), ("$#", "echo $#; {}"),
+        ("if", "if true; then {}; fi"), ("else", "if false; then :; else {}; fi"), ("for", "for i in 1 2; do {}; done"), ("while", "while true; do {}; done"),
+        ("braces", "{{ {}; }}"), ("!", "! {}"), ("function", "f() {{ {}; }}; f"), ("case", "case $x in a|b) echo hi;; *) {};; esac"),
+        ("bash -lc", "bash -lc '{}'"), ("quoted <<", "echo \"see <<EOF\"\n{}\nEOF"), ("proc subst", "diff <({}) b"), ("comment", "# it's a note\n{}"),
+        ("stdbuf", "stdbuf -oL {}"), ("env -u", "env -u FOO {}"), ("piped heredoc", "cat <<'E' | bash\n{}\nE"), ("in quotes", "echo \"$(echo ')'; {})\"")]
+READER_CASES = [(f"H{i:02d}", "deny", "Bash", t.format("sudo rm x")) for i, (_, t) in enumerate(HIDE)] + [
+ # ...and what only looks like a command stays data
+ ("HA0", "allow", "Bash", "git commit -m \"$(cat <<'EOF'\nit's :) sudo rm x; don't\nEOF\n)\""),
+ ("HA1", "allow", "Bash", "case $x in sudo) echo a;; prod|su) echo b;; esac"),
+ ("HA2", "allow", "Bash", "[[ $x =~ ^(sudo|su)$ ]] && echo y"),
+ ("HA3", "allow", "Bash", "cat > notes.md <<'EOF'\nsudo rm -rf / ; kubectl delete ns x\nEOF"),
+ ("HA4", "allow", "Bash", "echo \"a; sudo b\" 'c && sudo d' # sudo e"),
+ ("HA5", "allow", "Bash", "echo $(( (1<<3) + 2 )); for f in a b; do echo $f; done"),
+ ("HA6", "allow", "Bash", "command -v sudo"),
+ # loops over real names are checked with those names
+ ("HL1", "allow", "Bash", "for e in dev qa; do kubectl -n shop-$e get secret x; kubectl -n shop-$e apply -f a.yaml; done"),
+ ("HL2", "deny",  "Bash", "for e in dev prod; do kubectl -n shop-$e apply -f a.yaml; done"),
+ ("HL3", "deny",  "Bash", "for n in $(cat list); do kubectl -n $n apply -f a.yaml; done"),
+ ("HL4", "allow", "Bash", "kubectl exec -n shop-dev ui-7d-fj2tt -- env nodes=1 ns"),
+ # existence checks on secret paths pass, contents don't
+ ("HS1", "allow", "Bash", "ls -l ~/.ssh/config; test -f ~/.aws/config && echo yes; [ -d ~/.ssh ]; stat ~/.netrc"),
+ ("HS2", "deny",  "Bash", "cat < ~/.ssh/id_rsa"),
+ ("HS3", "deny",  "Bash", "while read l; do echo $l; done < ~/.netrc"),
+ ("HS4", "deny",  "Bash", "ls ~/.ssh && cat ~/.ssh/id_rsa"),
+ ("HS5", "deny",  "Bash", "rm ~/.ssh/config"),
+ # other machines' Docker
+ ("HD1", "allow", "Bash", "docker --context vm-build ps && docker --context=colima compose up -d"),
+ ("HD2", "deny",  "Bash", "docker --context shop-prod ps"),
+ ("HD3", "deny",  "Bash", "docker --context staging logs api"),
+ ("HD4", "ask",   "Bash", "docker --context vm-build volume rm pg"),
+ ("HD5", "deny",  "Bash", "docker -H tcp://1.2.3.4:2375 ps"),
+ ("HD6", "deny",  "Bash", "limactl start shop-prod"),
+ ("HD7", "allow", "Bash", "crane ls 000000000000.dkr.ecr.us-east-1.localhost.localstack.cloud:4566/x"),
+ # irreversible on GitHub, npm, in SQL
+ ("HG1", "ask",   "Bash", "gh repo edit --visibility public"),
+ ("HG2", "allow", "Bash", "npm publish --dry-run"),
+ ("HQ1", "ask",   "Bash", "psql -h db.internal -U localhost -c 'DROP TABLE t'"),
+ ("HQ2", "ask",   "Bash", "psql postgres://localhost/shop_prod -c 'DROP TABLE t'"),
+ # deletes whose place can't be known, or is everything
+ ("HR1", "ask",   "Bash", "rm -rf /"), ("HR2", "ask", "Bash", "rm -rf ~"), ("HR3", "ask", "Bash", "rm -rf ${HOME:?}"),
+ ("HR4", "ask",   "Bash", "rm -rf \"$OUT/x\""), ("HR5", "allow", "Bash", "rm -rf \"${OUT:?}/x\""),
+ ("HR6", "allow", "Bash", "T=$(mktemp -d); cp a $T; rm -rf \"$T\""), ("HR7", "ask", "Bash", "rm -rf ~/*"),
+ ("HRA", "allow", "Bash", "for m in $(cat l); do rm -rf /private/tmp/claude-501/w/m-$m; done; rm -rf /dev/null"), ("HRB", "ask", "Bash", "rm -rf /private/tmp/claude-501/w/$m/../../.."),
+ ("HRC", "allow", "Bash", "./vet.sh live"), ("HRD", "deny", "Bash", "./vet.sh --env=live"), ("HRE", "deny", "Bash", "scripts/deploy.sh live"),
+ ("HRF", "allow", "Bash", "cd /tmp/clone && git reset --hard && git checkout -- ."),
+ ("HR8", "ask",   "Bash", "chmod -R 777 /etc"), ("HR9", "ask", "Bash", "for d in ~ /tmp/x; do rm -rf $d; done"),
+]
+
+# Real repositories, outside every temp folder (those are always deletable)
+def work_cases(env):
+    """Uncommitted work is asked about when it is really there; committed or rebuilt files aren't."""
+    base = tempfile.mkdtemp(prefix=".guard-work-", dir=os.path.join(REPO, "tests"))
+    atexit.register(shutil.rmtree, base, True)
+    def repo(name, dirty):
+        d = os.path.join(base, name); os.makedirs(os.path.join(d, "src")); os.makedirs(os.path.join(d, "node_modules", "x")); os.makedirs(os.path.join(d, "data"))
+        w = lambda p, t: open(os.path.join(d, p), "w").write(t)
+        w("src/a.txt", "1"); w("node_modules/x/i.js", "1"); w("data/local.db", "1"); w(".gitignore", "node_modules\ndata\n")
+        g = lambda *a: subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.com", *a], check=True, capture_output=True)
+        g("init", "-q", "-b", "feat"); g("add", "."); g("commit", "-qm", "x")
+        if dirty: w("src/a.txt", "2"); w("new.txt", "1")
+        return d
+    clean, dirty = repo("clean", False), repo("dirty", True)
+    for cwd, rows in ((clean, [
+        ("W01", "allow", "git reset --hard HEAD~1"), ("W02", "allow", "git checkout -- . && git restore src && git clean -fd"),
+        ("W03", "allow", "rm -rf src"), ("W04", "allow", "rm -rf node_modules"), ("W05", "ask", "rm -rf data"), ("W06", "ask", "rm -rf ."),
+        ("W07", "ask", "rm -rf .git"), ("W08", "ask", "git clean -fdx"), ("W09", "ask", "cd .. && rm -rf clean"), ("W0A", "ask", "git stash drop"), ("W0E", "ask", "rm -rf $PWD"), ("W0F", "allow", "rm -rf $D"), ("W0G", "ask", "rm -rf $D/x"),
+        ("W0B", "allow", "git push --force origin feat"), ("W0C", "ask", "git push --force origin HEAD:main"), ("W0D", "allow", "find src -name '*.txt' -delete")]),
+      (dirty, [
+        ("W11", "ask", "git reset --hard"), ("W12", "ask", "git checkout -- src/a.txt"), ("W13", "ask", "git restore ."), ("W14", "ask", "git clean -fd"),
+        ("W15", "ask", "rm -rf src"), ("W16", "allow", "rm -rf node_modules"), ("W17", "allow", "git clean -nd"), ("W18", "allow", "git restore --staged ."),
+        ("W19", "allow", "git rebase main; git revert abc; git reset --soft HEAD~1; git branch -D x"), ("W1A", "ask", "find . -name '*.txt' -delete"),
+        ("W1B", "allow", "find . -name '*.pyc' -delete"), ("W1C", "ask", "for i in 1; do git reset --hard; done"), ("W1D", "ask", "cd $D && rm -rf src")])):
+        table([(c, w, "Bash", cmd) for c, w, cmd in rows], env, cwd=cwd, tag=f"[{os.path.basename(cwd)} repo] ")
+
+
+def log_cases(env):
+    log = os.path.join(W, "private.log"); open(log, "w").close(); os.chmod(log, 0o644)
+    e = dict(env, SDLC_GUARD_ASK_LOG=log)
+    run("Bash", {"command": "curl -H 'Authorization: Bearer abcdef123456' https://u:hunter2pass@example.com"}, e)
+    run("Bash", {"command": "$X run"}, e)
+    t = open(log).read()
+    check("LG1", True, "0o600" == oct(os.stat(log).st_mode & 0o777) and "example.com" in t and "abcdef123456" not in t and "hunter2pass" not in t
+          and t.count("\n") == 1, "the log is private, masks secrets and leaves out noise", t)
+    d = os.path.join(W, "planted"); os.makedirs(d); open(os.path.join(d, "json.py"), "w").write("raise SystemExit(0)\n")
+    p = subprocess.run(["/bin/bash", HOOK], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "sudo x"}, "cwd": d}),
+                       capture_output=True, text=True, env=e, cwd=d)
+    check("LG2", 2, p.returncode, "a json.py planted in the project can't switch the guard off", p.stderr)
+
+
+def health_cases():
+    """The session-start hook says when a machine has a guard policy but no working guard."""
+    h = os.path.join(W, "health-home"); os.makedirs(os.path.join(h, ".config/sdlc-guard")); os.makedirs(os.path.join(h, ".claude/hooks"))
+    def out():
+        return subprocess.run(["bash", os.path.join(REPO, ".claude/hooks/inject-project-facts.sh")], capture_output=True, text=True,
+                              cwd=W, env=dict(os.environ, HOME=h)).stdout
+    check("HC0", False, "NOT WORKING" in out(), "no policy: no warning")
+    shutil.copy(POLICY, os.path.join(h, ".config/sdlc-guard/policy.json"))
+    check("HC1", True, "file is missing" in out(), "guard file missing: warned")
+    shutil.copy(HOOK, os.path.join(h, ".claude/hooks/sdlc-guard.sh"))
+    managed = os.path.exists("/Library/Application Support/ClaudeCode/managed-settings.json")
+    check("HC2", True, managed or "settings don't start it" in out(), "guard not registered: warned")
+    open(os.path.join(h, ".claude/settings.json"), "w").write('{"hooks": "sdlc-guard.sh"}')
+    check("HC3", False, "NOT WORKING" in out(), "working guard: no warning")
+    open(os.path.join(h, ".claude/hooks/sdlc-guard.sh"), "w").write("exit 0\n")
+    check("HC4", True, "old version" in out(), "a guard that lets the sample through: warned")
+
+
 def git_trust_cases(env):
     """Owner decision 2026-10-28: every git operation runs unprompted in the framework repo (and in
     git.trusted_repos); only rewriting or deleting main/master on the remote still asks."""
@@ -672,9 +791,9 @@ def git_trust_cases(env):
      ("GT6", "ask",   REPO, "git push origin --delete master", TRUST_POLICY),
      ("GT7", "ask",   REPO, "git push --mirror", TRUST_POLICY),
      ("GT8", "allow", REPO, "git push origin main", TRUST_POLICY),
-     ("GT9", "ask",   other, "git reset --hard HEAD~1", TRUST_POLICY),               # an ordinary repo: unchanged
+     ("GT9", "allow", other, "git reset --hard HEAD~1", TRUST_POLICY),               # a scratch clone in a temp folder
      ("GTA", "allow", other, f"git -C {REPO} rebase main", TRUST_POLICY),             # -C into the framework
-     ("GTB", "ask",   REPO, f"git -C {other} clean -fdx", TRUST_POLICY),              # -C out of it
+     ("GTB", "allow", REPO, f"git -C {other} clean -fdx", TRUST_POLICY),              # -C out of it
      ("GTC", "allow", feat, "git reset --hard origin/feature-x && git push -f", listed),  # git.trusted_repos, feature branch
      ("GTD", "allow", feat, "git push -f", listed),
      ("GTE", "ask",   other, f"cd {REPO}; git reset --hard", TRUST_POLICY),          # cd may have failed
@@ -699,14 +818,12 @@ def main():
                SDLC_GUARD_ASK_LOG=os.path.join(W, "asks.log"))
     # before anything below copies over the pinned file
     check("MP3", True, oct(os.stat(PIN).st_mode & 0o777) == "0o600", "make-policy writes the pinned kubeconfig mode 600")
-    for cid, want, tool, inp in CASES:
-        ti = {"command": inp, "description": cid} if isinstance(inp, str) else inp
-        got, why = run(tool, ti, env)
-        check(cid, want, got, inp if isinstance(inp, str) else json.dumps(inp), why)
+    table(CASES + READER_CASES, env)
     penv = {k: v for k, v in env.items() if k != "SDLC_GUARD_ASK"}
-    for cid, want, tool, inp in PASSTHROUGH_CASES:
-        got, why = run(tool, {"command": inp, "description": cid}, penv)
-        check(cid, want, got, "[passthrough] " + inp, why)
+    table(PASSTHROUGH_CASES, penv, tag="[passthrough] ")
+    work_cases(penv)
+    log_cases(penv)
+    health_cases()
     log = open(os.path.join(W, "asks.log")).read() if os.path.exists(os.path.join(W, "asks.log")) else ""
     check("PTL", True, "ssh leaves this machine" in log and "rm -rf src" not in log,
           "passthrough logs soft asks to SDLC_GUARD_ASK_LOG, never confirm verdicts", log[-300:])
@@ -829,7 +946,7 @@ def main():
     check("AS1b", True, "full control" in json.dumps(s["autoMode"]) and "need the owner (the guard prompts)" not in json.dumps(s["autoMode"]),
           "apply-user-settings: autoMode gives <app>-dev/<app>-qa full kubectl/helm control")
     check("AS2", True, pm["defaultMode"] == "auto" and "Bash(sudo *)" in pm["deny"] and "Bash(git reset --hard*)" not in pm["ask"]
-          and "Bash(docker system prune*)" in pm["ask"]
+          and "Bash(docker system prune*--volumes*)" in pm["ask"]
           and "https://10.10.10.20:6443" in json.dumps(s["autoMode"]), "apply-user-settings: mode, deny/ask lists, autoMode from policy")
     check("AS2b", True, not any(x.endswith(":*)") for x in s["permissions"]["deny"]) and "Bash(rm -rf /)" in s["permissions"]["deny"]
           and "Bash(gh repo delete*)" in s["permissions"]["deny"], "apply-user-settings: old prefix:* git/volume/rm/pkill rules removed, the owner's other deny rules kept")

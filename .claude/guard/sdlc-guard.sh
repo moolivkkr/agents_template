@@ -10,6 +10,9 @@
 #   - JSON permissionDecision "deny" + reason on stderr + exit 2 -> blocked; Claude sees the reason
 # The guard never returns "allow": it only narrows, so deny/ask rules and auto mode still apply.
 #
+# Since 2026-12-26 it prompts only for what can't be undone or belongs to someone else: production, credentials,
+# the guard's own files, sudo, uncommitted work, data, main's history, real infrastructure, publishing.
+#
 # Policy file: $SDLC_GUARD_POLICY or ~/.config/sdlc-guard/policy.json, written once by the human with
 # .claude/guard/make-policy.py (pins the agent kubeconfig, its server + CA hash, and the namespace
 # patterns agents may write, e.g. "*-dev", "*-qa").
@@ -27,7 +30,7 @@ fi
 
 # NB: not "$(cat <<'PYEOF' ...)" -- macOS bash 3.2 mis-parses quotes/parens inside a heredoc in $(...)
 IFS= read -r -d '' PYCODE <<'PYEOF' || true
-import json, os, re, shlex, sys, hashlib, base64, fnmatch
+import json, os, re, shlex, sys, hashlib, base64, fnmatch, glob, itertools, subprocess
 
 POLICY_PATH = os.environ.get("SDLC_GUARD_POLICY", os.path.expanduser("~/.config/sdlc-guard/policy.json"))
 HOME = os.path.expanduser("~")
@@ -68,55 +71,254 @@ LIMA_INSTANCES = LIMA.get("instances") or [LIMA.get("instance", "sdlc")]
 RESERVED_NS = {"default", "kube-system", "kube-public", "kube-node-lease"}
 
 class Deny(Exception): pass
-class Ask(Exception): pass
-class Confirm(Ask): pass
 
 def deny(msg): raise Deny(msg)
-# Two kinds of "ask" (owner decisions 2026-10-06 and 2026-10-07):
-#   ask()     soft: unusual but not destructive (network egress, unparseable command, ...). By default it
-#             is logged to ASK_LOG and falls through to the normal permission flow; SDLC_GUARD_ASK=prompt
-#             makes it prompt again.
-#   confirm() destructive or irreversible (deletes, force pushes, volume/DB drops, IAM changes, real-infra
-#             apply/destroy). Always prompts, and the exec-time shims block it in scripts.
-def ask(msg): raise Ask(msg)
-def confirm(msg): raise Confirm(msg)
+# Two kinds of "ask" (owner decisions 2026-10-06, 2026-10-07 and 2026-12-26):
+#   ask()     soft: unusual but not destructive (network egress, $VAR command name, ...). Falls through to
+#             the normal permission flow; SDLC_GUARD_ASK=prompt makes it prompt.
+#   confirm() catastrophic: can't be undone (uncommitted work, data, main's history, real infrastructure,
+#             a published package). Always prompts, and the exec-time shims block it in scripts.
+# Both are RECORDED and the check goes on, so a harmless first command can't hide a refused second one.
+ASKS, CONFIRMS = [], []
+def ask(msg): ASKS.append(msg)
+def confirm(msg): CONFIRMS.append(msg)
 
 # ---------------------------------------------------------------- tokenising
-SEP_CHARS = set(";&|()\n")
-def tokenize(s):
-    lx = shlex.shlex(s, posix=True, punctuation_chars=";&|()<>\n")
-    lx.whitespace = " \t\r"
-    lx.whitespace_split = True
-    try:
-        return list(lx)
-    except ValueError:
-        ask("command could not be parsed (unbalanced quotes)")
+class Word(str):
+    """One shell word after quote removal; .subs holds the $(...), `...`, <(...) bodies that run in it."""
+    subs = ()
+class Op(str):
+    """An unquoted operator. .fd is the number in front of a redirection ('' when none)."""
+    fd = ""
+OPS = ("&>>", "<<<", "<<-", ";;&", "&>", ">>", ">|", ">&", "<&", "<>", "<<", "&&", "||", "|&", ";;", ";&", ";", "&", "|", "(", ")", "<", ">", "\n")
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+class Lexer:
+    """Reads a command the way the shell does: quotes, $'...', nested $(...) with their own quotes and
+    heredocs, ${...}, comments only at the start of a word, [[ ... ]]. Unterminated input (which the shell
+    refuses to run) is read to its end and sets .broken."""
+    def __init__(self, s):
+        self.s, self.i, self.broken = s, 0, False
+    def sub_body(self, start):
+        """Body of a substitution whose '(' is just before `start`; leaves .i after the closing ')'."""
+        self.i = start
+        self.run(nested=True)
+        return self.s[start:self.i - 1] if not self.broken else self.s[start:]
+    def dollar(self, subs):
+        """At '$': consume one expansion, return its raw text."""
+        s, a = self.s, self.i
+        if s.startswith("$(", a):
+            if s.startswith("$((", a):
+                d, j = 0, a + 1                       # arithmetic, unless the parens don't close as "))"
+                while j < len(s):
+                    d += (s[j] == "(") - (s[j] == ")"); j += 1
+                    if d == 0: break
+                if d == 0 and s[j - 2:j] == "))":
+                    inner = s[a + 3:j - 2]
+                    if "$(" in inner or "`" in inner: subs += Lexer(inner).all_subs()
+                    self.i = j
+                    return s[a:j]
+            subs.append(self.sub_body(a + 2))
+            return s[a:self.i]
+        if s.startswith("${", a):
+            self.i = a + 2
+            while self.i < len(s) and s[self.i] != "}":
+                c = s[self.i]
+                if c == "\\": self.i += 2
+                elif c == "$": self.dollar(subs)
+                elif c == "`": self.backtick(subs)
+                elif c == '"': self.i += 1; self.dquote(subs)
+                else: self.i += 1
+            if self.i >= len(s): self.broken = True
+            self.i += 1
+            return s[a:self.i]
+        self.i += 1
+        return "$"
+    def backtick(self, subs):
+        a = self.i; self.i += 1
+        while self.i < len(self.s) and self.s[self.i] != "`":
+            self.i += 2 if self.s[self.i] == "\\" else 1
+        if self.i >= len(self.s): self.broken = True
+        subs.append(re.sub(r"\\([`\\$])", r"\1", self.s[a + 1:self.i])); self.i += 1
+        return self.s[a:self.i]
+    def dquote(self, subs):
+        """After an opening double quote: consume to the closing one, return the text."""
+        s, out = self.s, []
+        while self.i < len(s):
+            c = s[self.i]
+            if c == '"': self.i += 1; return "".join(out)
+            if c == "\\" and self.i + 1 < len(s):
+                n = s[self.i + 1]; self.i += 2
+                if n != "\n": out.append(n if n in '$`"\\' else "\\" + n)
+            elif c == "$": out.append(self.dollar(subs))
+            elif c == "`": out.append(self.backtick(subs))
+            else: out.append(c); self.i += 1
+        self.broken = True
+        return "".join(out)
+    def all_subs(self):
+        """Substitutions in text the shell expands like a double-quoted string (an unquoted heredoc)."""
+        subs = []
+        while self.i < len(self.s):
+            if self.s[self.i] == "\\": self.i += 2
+            elif self.s[self.i] == "$": self.dollar(subs)
+            elif self.s[self.i] == "`": self.backtick(subs)
+            else: self.i += 1
+        return subs
+    def word(self):
+        """One word -> (Word, was any part quoted)."""
+        s, out, subs, quoted = self.s, [], [], False
+        while self.i < len(s):
+            c = s[self.i]
+            if c in " \t\r\n;&|)": break
+            if c == "(":
+                if out and out[-1][-1:] in "=@?*+!": # array assignment a=(...) / extglob
+                    a = self.i; subs.append(self.sub_body(a + 1) if out[-1][-1:] != "=" else "")
+                    if out[-1][-1:] == "=": self.sub_body(a + 1)
+                    out.append(s[a:self.i]); continue
+                break
+            if c in "<>":
+                if s.startswith("(", self.i + 1) and not out:
+                    a = self.i; subs.append(self.sub_body(a + 2)); out.append(s[a:self.i]); continue
+                break
+            if c == "\\":
+                if self.i + 1 < len(s) and s[self.i + 1] != "\n": out.append(s[self.i + 1]); quoted = True
+                self.i += 2
+            elif c == "'":
+                j = s.find("'", self.i + 1); quoted = True
+                if j < 0: self.broken = True; j = len(s)
+                out.append(s[self.i + 1:j]); self.i = j + 1
+            elif c == '"':
+                self.i += 1; quoted = True; out.append(self.dquote(subs))
+            elif s.startswith("$'", self.i):
+                self.i += 2; quoted = True; buf = []
+                while self.i < len(s) and s[self.i] != "'":
+                    if s[self.i] == "\\" and self.i + 1 < len(s):
+                        m = re.match(r"\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|.)", s[self.i:], re.S); e = m.group(1)
+                        buf.append(chr(int(e[1:], 16)) if e[0] == "x" and len(e) > 1 else chr(int(e, 8)) if e[0] in "01234567"
+                                   else {"n": "\n", "t": "\t", "r": "\r"}.get(e, e)); self.i += m.end()
+                    else: buf.append(s[self.i]); self.i += 1
+                if self.i >= len(s): self.broken = True
+                self.i += 1; out.append("".join(buf))
+            elif s.startswith('$"', self.i): self.i += 1
+            elif c == "$": out.append(self.dollar(subs))
+            elif c == "`": out.append(self.backtick(subs))
+            else: out.append(c); self.i += 1
+        w = Word("".join(out)); w.subs = subs
+        return w, quoted
+    def run(self, nested=False):
+        """Tokens up to the end (or, nested, past the ')' that closes the substitution). A heredoc body
+        follows its "<<" operator as Op("<<") with .body and .literal."""
+        s, toks, depth, docs, cond, cases = self.s, [], 0, [], False, 0
+        while self.i < len(s):
+            c = s[self.i]
+            if c in " \t\r": self.i += 1; continue
+            if s.startswith("\\\n", self.i): self.i += 2; continue
+            if c == "#":                                         # a comment: only where a word would start
+                j = s.find("\n", self.i); self.i = len(s) if j < 0 else j; continue
+            op = next((o for o in OPS if s.startswith(o, self.i)), None)
+            if op in ("<", ">") and s.startswith("(", self.i + 1): op = None      # <(...) is a word
+            if op and cond and op != "\n":
+                self.i += len(op); toks.append(Word(op)); continue                 # inside [[ ... ]]
+            if op:
+                self.i += len(op)
+                if op == "(": depth += 1
+                if op == ")":
+                    if nested and depth == 0 and not cases: return toks
+                    depth = max(0, depth - 1)
+                if op == "\n":
+                    for d in docs: self.heredoc(d)
+                    docs = []
+                    if toks and isinstance(toks[-1], Op) and toks[-1] in ("|", "||", "&&", "|&"): continue
+                o = Op(op)
+                if op in ("<<", "<<-"):
+                    while self.i < len(s) and s[self.i] in " \t": self.i += 1
+                    w, q = self.word(); o = Op("<<")
+                    o.delim, o.dash, o.literal, o.body = str(w), op == "<<-", q, ""
+                    docs.append(o)
+                toks.append(o); continue
+            a = self.i
+            w, q = self.word()
+            if self.i == a: self.i += 1; continue
+            if not q and w.isdigit() and self.i < len(s) and s[self.i] in "<>":
+                o = next(o for o in OPS if s.startswith(o, self.i))
+                if not o.startswith("<<"):
+                    self.i += len(o); t = Op(o); t.fd = str(w); toks.append(t); continue
+            if not q:
+                if w == "[[": cond = True
+                elif w == "]]": cond = False
+                elif w == "case" and at_start(toks): cases += 1
+                elif w == "esac" and at_start(toks): cases = max(0, cases - 1)
+            toks.append(w)
+        if nested: self.broken = True; self.i = len(s) + 1
+        for d in docs: self.broken = True
+        return toks
+    def heredoc(self, d):
+        body = []
+        while self.i < len(self.s):
+            j = self.s.find("\n", self.i); j = len(self.s) if j < 0 else j
+            line = self.s[self.i:j]; self.i = min(j + 1, len(self.s))
+            if (line.lstrip("\t") if d.dash else line) == d.delim: break
+            body.append(line)
+        d.body = "\n".join(body)
+
+KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{", "coproc"}
+CLOSERS = {"}", "fi", "done", "esac"}
+SEPS = {";;&", "&&", "||", "|&", ";;", ";&", ";", "&", "|", "(", ")", "\n"}
+def at_start(toks):
+    return not toks or (isinstance(toks[-1], Op) and toks[-1] in SEPS) or toks[-1] in KEYWORDS
+
+class Seg(list):
+    """argv of one simple command, plus its heredocs and `< file` inputs."""
+    docs, reads = (), ()
 
 def segments(s, env):
-    """Split into simple commands. Returns items in order: ("seg", argv, stdout_redirected) for a
-    command and ("sep", token) for each separator (;, &&, ||, |, &, (, ), newline), so callers can
-    follow `cd` and pipes between commands."""
-    toks = tokenize(s)
-    cur, out, redir = [], [], False
+    """Split into simple commands. Returns items in order: ("seg", argv, stdout_redirected) for a command
+    and ("sep", token) for each separator, so callers can follow `cd` and pipes between commands. Shell
+    keywords are peeled off, so what runs inside if/for/while/{ }/functions is seen like anything else."""
+    lx = Lexer(s)
+    toks = lx.run()
+    if lx.broken: ask("command could not be parsed (unbalanced quotes)")
+    out, cur, docs, reads, redir, writes = [], [], [], [], False, []
+    pattern, cases = False, 0                       # pattern: between `case x in`/`;;` and the `)`
+    def flush():
+        nonlocal cur, docs, reads, redir
+        while cur and (cur[0] in KEYWORDS or cur[0] in CLOSERS): cur = cur[1:]
+        if cur[:1] == ["function"]: cur = cur[2:]
+        if cur[:1] == ["{"]: cur = cur[1:]
+        if cur or docs or reads:
+            g = Seg(cur); g.docs, g.reads = docs, reads
+            out.append(("seg", g, redir))
+        cur, docs, reads, redir = [], [], [], False
     i = 0
     while i < len(toks):
         t = toks[i]
-        if t and all(c in SEP_CHARS for c in t):
-            if cur: out.append(("seg", cur, redir))
-            out.append(("sep", t))
-            cur, redir = [], False
-        elif t and all(c in "<>&" for c in t):
-            # redirection operator: the next token is its target (or an fd number)
-            tgt = toks[i + 1] if i + 1 < len(toks) else ""
-            if ">" in t and tgt and not tgt.isdigit() and tgt != "-":
-                check_write_target(expand(tgt, env))
-            if ">" in t and not (cur and cur[-1] == "2"):
-                redir = True                       # stdout goes to a file (or another fd), not down a pipe
-            i += 1
+        if isinstance(t, Op) and t in SEPS:
+            if pattern:
+                if t == ")": pattern = False; cur = []
+                elif t not in ("|", "(", "\n"): pattern = False
+                else: cur = []
+                i += 1; continue
+            flush()
+            out.append(("sep", str(t)))
+            if cases and t in (";;", ";&", ";;&"): pattern = True
+        elif isinstance(t, Op):
+            if t == "<<": docs.append(t)
+            else:
+                tgt = toks[i + 1] if i + 1 < len(toks) and not isinstance(toks[i + 1], Op) else ""
+                if tgt != "": i += 1
+                if ">" in t and tgt and not tgt.isdigit() and tgt != "-":
+                    check_write_target(expand(tgt, env))
+                if t in ("<", "<>") and tgt: reads.append(tgt)
+                if ">" in t and t.fd in ("", "1"): redir = True     # stdout goes to a file (or another fd)
+                if getattr(tgt, "subs", ()): cur.append(tgt) if cur else reads.append(tgt)
+        elif pattern:
+            if t == "esac": pattern = False; cases = max(0, cases - 1)
         else:
+            if t == "esac" and not cur: cases = max(0, cases - 1)
             cur.append(t)
+            if t == "in" and len([c for c in cur if c not in KEYWORDS]) == 3 and "case" in cur[:-2]:
+                flush(); cases += 1; pattern = True
         i += 1
-    if cur: out.append(("seg", cur, redir))
+    flush()
     return out
 
 VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)")
@@ -128,51 +330,6 @@ def expand(tok, env):
         if name == "HOME": return HOME
         return m.group(0)
     return VAR_RE.sub(rep, tok.replace("~/", HOME + "/", 1) if tok.startswith("~/") else tok)
-
-def nested_bodies(tok):
-    bodies = []
-    i = tok.find("$(")
-    while i != -1:
-        depth, j = 1, i + 2
-        while j < len(tok) and depth:
-            if tok[j] == "(": depth += 1
-            elif tok[j] == ")": depth -= 1
-            j += 1
-        bodies.append(tok[i + 2:j - 1])
-        i = tok.find("$(", j)
-    bodies += re.findall(r"`([^`]*)`", tok)
-    return bodies
-
-# Heredoc bodies are DATA (file contents, python source, notes), not shell commands — except when a
-# shell reads them (`bash <<EOF`), and except for $(...) / backticks in an UNQUOTED heredoc, which run.
-# A body an interpreter reads (`python3 - <<EOF`) is a program: it is scanned for network I/O.
-HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
-INTERP_BODIES = []
-def split_heredocs(cmd):
-    """Return (cmd without heredoc bodies, bodies a shell executes, unquoted bodies to scan for $(...))."""
-    lines, out, shell_bodies, subst_bodies, i = cmd.split("\n"), [], [], [], 0
-    while i < len(lines):
-        line = lines[i]; out.append(line); i += 1
-        for m in HEREDOC_RE.finditer(line):
-            dash, quote, delim = m.group(1), m.group(2), m.group(3)
-            body = []
-            while i < len(lines):
-                l = lines[i]; i += 1
-                if (l.lstrip("\t") if dash else l).rstrip() == delim: break
-                body.append(l)
-            text = "\n".join(body)
-            words = re.split(r"\|\||&&|[|;&(]", line[:m.start()])[-1].split()
-            words = [w for w in words if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w)]
-            consumer = os.path.basename(words[0]) if words else ""
-            if consumer in SHELLS and not any(w == "-c" for w in words):
-                shell_bodies.append(text)
-            else:
-                if interpreter_name(consumer):
-                    INTERP_BODIES.append((consumer, text))
-                if not quote:
-                    subst_bodies.append(text)
-    return "\n".join(out), shell_bodies, subst_bodies
 
 WRAPPERS = {"timeout", "time", "nice", "nohup", "stdbuf", "command", "builtin", "noglob", "exec", "caffeinate"}
 def strip_wrappers(argv, env):
@@ -188,7 +345,7 @@ def strip_wrappers(argv, env):
             while argv and (argv[0].startswith("-") or "=" in argv[0]):
                 if "=" in argv[0] and not argv[0].startswith("-"):
                     k, v = argv[0].split("=", 1); env[k] = expand(v, env)
-                argv = argv[1:]
+                argv = argv[2 if argv[0] in ("-u", "-C", "-P") else 1:]
             changed = True
         elif a0 in ("export", "declare", "typeset", "local", "readonly") and all(
                 re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", a) or a.startswith("-") for a in argv[1:]):
@@ -201,10 +358,12 @@ def strip_wrappers(argv, env):
             deny("sudo/su is never run by agents (user rule: system-wide changes need the human)")
         elif a0 in WRAPPERS:
             argv = argv[1:]
-            if a0 == "timeout":
-                while argv and argv[0].startswith("-"): argv = argv[1:]
-                if argv and re.match(r"^\d+[smhd]?$", argv[0]): argv = argv[1:]
-            if a0 == "nice" and argv[:1] == ["-n"]: argv = argv[2:]
+            if a0 in ("command", "builtin") and argv[:1] in (["-v"], ["-V"]): return []      # a lookup, runs nothing
+            while argv and argv[0].startswith("-"):
+                takes = argv[0] in {"timeout": ("-s", "-k"), "nice": ("-n",), "exec": ("-a",), "stdbuf": ("-i", "-o", "-e"),
+                                    "caffeinate": ("-t", "-w")}.get(a0, ())
+                argv = argv[2 if takes else 1:]
+            if a0 == "timeout" and argv and re.match(r"^[\d.]+[smhd]?$", argv[0]): argv = argv[1:]
             changed = True
         elif a0 == "xargs":
             argv = argv[1:]
@@ -274,9 +433,12 @@ def secret_hit(v, cwd):
             if under(rp, root): return root
     return None
 
+# These say whether a file is there, how big and whose; they never print what is in it.
+PATH_ONLY = {"ls", "test", "[", "[[", "stat", "du", "basename", "dirname", "realpath", "echo", "cd"}
 def check_secret_args(argv, env, cwd):
     """Any command naming a secret path (admin kubeconfig, ~/.ssh, cloud creds, gh/npm/pypi/netrc
     tokens, the keychain files) is denied — read or write, spelled literally or as a glob."""
+    if os.path.basename(argv[0]) in PATH_ONLY: return
     for t in argv[1:]:
         for part in [t.split("=", 1)[1]] if t.startswith("-") and "=" in t else [t]:
             v = expand(part, env)
@@ -430,8 +592,10 @@ def check_kubectl(argv, env):
     if verb in ("drain", "cordon", "uncordon", "taint", "certificate", "proxy"):
         deny(f"kubectl {verb} is node/cluster-level; not allowed for agents")
     targets = pos[1:]
-    if any(CLUSTER_SCOPED.match(t) for t in targets):
+    in_pod = verb in ("exec", "attach", "cp", "port-forward", "debug", "run")   # what follows is a pod and its command
+    if not in_pod and any(CLUSTER_SCOPED.match(t) for t in targets):
         deny(f"kubectl {verb} on a cluster-scoped kind ({' '.join(targets)}); namespaces are created by the human bootstrap and reset with scripts/k8s/env-reset.sh")
+    ns = ns or ctx_ns                       # the pinned kubeconfig's own default, checked like any other
     if not ns:
         deny(f"mutating kubectl {verb} must name the namespace explicitly (-n {ns_hint(want)})")
     if not ns_writable(ns, want):
@@ -521,11 +685,10 @@ def check_limactl(argv, env):
         return
     if sub in ("delete", "rm", "remove", "factory-reset", "unprotect", "prune") or (sub == "snapshot" and pos[1:2] in (["delete"], ["apply"])):
         deny(f"limactl {sub} destroys VM state; human-only")
-    if sub in ("create",) or (sub == "start" and (len(pos) < 2 or pos[1] not in insts)):
-        deny(f"limactl {sub} creating/starting anything but '{names}' is bootstrap-only (the human creates the cluster VMs)")
-    if sub in ("start", "stop", "restart", "protect"):
-        if len(pos) >= 2 and pos[1] in insts: return
-        deny(f"limactl {sub} only on '{names}'")
+    if sub in ("create", "start", "stop", "restart", "protect", "edit"):
+        # none of these loses anything: a stopped VM starts again (owner decision 2026-12-26)
+        if any(PROD_RE.search(expand(p, env)) for p in pos[1:]): deny(f"limactl {sub} on a production-looking VM is human-only")
+        return
     if sub in ("copy", "cp"):
         remote = [p for p in pos[1:] if re.match(r"^[A-Za-z0-9_.-]+:", p)]
         if remote and all(p.split(":", 1)[0] in insts for p in remote): return
@@ -549,8 +712,17 @@ def check_limactl(argv, env):
     ask(f"limactl {sub} is not a routine agent action")
 
 # ---------------------------------------------------------------- other tools
+def docker_context(name):
+    """A context the owner set up (another VM or machine): fine to use, unless its name says prod/staging.
+    Returns the name when it isn't this Mac's own daemon."""
+    if name in ("default", "desktop-linux", ""): return None
+    if PROD_RE.search(name) or re.search(r"(^|[^a-z])staging([^a-z]|$)", name, re.I):
+        deny(f"docker --context {name}: production and staging hosts are human-only")
+    return name
+DOCKER_WIPES = (["volume", "rm"], ["volume", "prune"], ["system", "prune"])
 def check_docker(argv, env):
     a0 = os.path.basename(argv[0])
+    remote = docker_context(env.get("DOCKER_CONTEXT") or os.environ.get("DOCKER_CONTEXT") or "")
     args = argv[1:]
     host = env.get("DOCKER_HOST") or os.environ.get("DOCKER_HOST")
     if host and not host.startswith("unix://"): deny(f"DOCKER_HOST={host} points at a remote daemon")
@@ -560,11 +732,10 @@ def check_docker(argv, env):
         if f in ("-H", "--host", "--context", "-c"):
             v = args[i + 1] if i + 1 < len(args) else ""
             if f in ("-H", "--host") and not v.startswith("unix://"): deny(f"docker {f} {v}: remote daemon")
-            if f in ("--context", "-c") and v not in ("default", "desktop-linux"): deny(f"docker --context {v}: non-local daemon")
+            if f in ("--context", "-c"): remote = docker_context(expand(v, env)) or remote
             i += 2; continue
-        if f.startswith(("--host=", "--context=")):
-            v = f.split("=", 1)[1]
-            if v not in ("default", "desktop-linux") and not v.startswith("unix://"): deny(f"docker {f}: non-local daemon")
+        if f.startswith("--context="): remote = docker_context(expand(f.split("=", 1)[1], env)) or remote
+        if f.startswith("--host=") and not f.startswith("--host=unix://"): deny(f"docker {f}: remote daemon")
         if f in ("--config", "-l", "--log-level"): i += 1
         i += 1
     rest = args[i:]
@@ -573,7 +744,9 @@ def check_docker(argv, env):
     # compose down -v / docker volume rm|prune: local compose stacks are dev, resetting their volumes is the
     # agent's call (owner decision 2026-10-28); system prune --volumes (every project's data) still confirms
     if words[:2] == ["system", "prune"] and "--volumes" in rest:
-        confirm("docker system prune --volumes (user rule: ask first)")
+        confirm("docker system prune --volumes deletes every project's data volumes")
+    if remote and (words[:2] in DOCKER_WIPES or (words[:1] == ["compose"] and "down" in words and ("-v" in rest or "--volumes" in rest))):
+        confirm(f"docker {' '.join(words[:2])} on '{remote}' deletes data on another machine")
     if words[:1] in (["login"], ["logout"]) or words[:2] in (["context", "use"], ["context", "create"], ["context", "rm"], ["context", "update"]):
         ask(f"docker {' '.join(words[:2])} changes where images/credentials go")
     if words[:1] == ["push"]:
@@ -654,55 +827,112 @@ def check_git(argv, env, cands=None):
         dest = push_destination(rest)
         if dest is not None and dest != "origin":
             ask(f"git push to '{dest}', not origin (a new or URL remote is an exfiltration path; user rule: ask first)")
-    if trusted:
-        if sub == "push":
-            # the one thing still asked in a trusted repo: rewriting or deleting the shared main/master
-            dest_refs = [r for r in rest if not r.startswith("-")][1:]
-            rewrite = any(r in ("--force", "-f", "--mirror", "--delete", "-d") or r.startswith("+") for r in rest)
-            hits = [r for r in dest_refs if re.sub(r"^[+:]|.*:", "", r) in PROTECTED_BRANCHES or r.startswith(":")]
-            if rewrite and not dest_refs:
-                cur = {git_branch(d) for d in dirs}
-                hits = [c for c in cur if c in PROTECTED_BRANCHES or c is None]
-            if "--mirror" in rest or (rewrite and hits):
-                confirm(f"git push {' '.join(rest)} rewrites or deletes {', '.join(PROTECTED_BRANCHES)} on the remote "
-                        "(force-with-lease to a feature branch passes)")
-        return
     if sub == "push":
-        if any(r in ("--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror", "--delete", "-d", "--prune") or r.startswith(("--force-with-lease=", "+", ":")) for r in rest):
-            confirm("git push rewriting/deleting remote refs (user rule: ask first)")
-    elif sub == "reset" and "--hard" in rest: confirm("git reset --hard discards work (user rule)")
-    # rollbacks and rebases ask (owner decision 2026-10-12); `git reset` / `git reset <path>` (unstage) does not
-    elif sub == "reset" and any(r in ("--soft", "--mixed", "--keep", "--merge") or re.match(r"^(HEAD[~^]|ORIG_HEAD|@\{|[0-9a-f]{7,40}$|origin/)", r) for r in rest):
-        confirm(f"git reset {' '.join(rest)} moves HEAD (a rollback; owner approves)")
-    elif sub == "revert" and not any(r in ("--abort", "--quit", "--continue", "--skip") for r in rest):
-        confirm(f"git revert {' '.join(rest)} rolls back commits (owner approves)")
-    elif sub == "rebase" and not any(r in ("--abort", "--quit", "--continue", "--skip", "--show-current-patch") for r in rest):
-        confirm(f"git rebase {' '.join(rest)} rewrites history (owner approves)")
-    elif sub == "clean" and ("--force" in rest or any(r.startswith("-") and not r.startswith("--") and "f" in r for r in rest)):
-        confirm("git clean -f deletes untracked files (user rule)")
-    elif sub == "checkout" and ("--" in rest or "." in rest or "-f" in rest or "--force" in rest): confirm("git checkout over working-tree changes (user rule)")
-    elif sub == "restore" and "--staged" not in rest: confirm("git restore discards working-tree changes (user rule)")
-    elif sub == "stash" and rest[:1] in (["drop"], ["clear"]): confirm("git stash drop/clear (user rule)")
-    elif sub == "branch" and ("-D" in rest or ("-d" in rest and "--force" in rest)): confirm("git branch -D")
-    elif sub in ("filter-branch", "filter-repo") or (sub == "update-ref" and "-d" in rest) or (sub == "reflog" and rest[:1] == ["expire"]):
-        confirm(f"git {sub} rewrites history")
+        # asked in every repo: rewriting or deleting the shared main/master. A feature branch can be pushed
+        # again from the local copy or the reflog, so it passes (owner decision 2026-12-26).
+        refs = [r for r in rest if not r.startswith("-")][1:]
+        rewrite = any(r in ("--force", "--delete", "--prune") or r.startswith(("--force-with-lease", "+", ":")) or
+                      re.match(r"^-[a-zA-Z]*[fd]", r) for r in rest)
+        cur = {git_branch(d) for d in dirs} if not refs or any(r.lstrip("+") in ("HEAD", "@") for r in refs) else set()
+        if "--mirror" in rest or (rewrite and ("--prune" in rest or any(re.sub(r"^[+:]|.*:", "", r) in PROTECTED_BRANCHES for r in refs) or
+                                               any(c is None or c in PROTECTED_BRANCHES for c in cur))):
+            confirm(f"git push {' '.join(rest)} rewrites or deletes {', '.join(PROTECTED_BRANCHES)} on the remote")
+        return
+    if trusted: return
+    # Commits survive a rebase, revert, reset or branch deletion (the reflog keeps them), so those pass.
+    # What git can't bring back is work that was never committed: ask only when some is really there.
+    if sub == "reset" and ("--hard" in rest or "--merge" in rest):
+        if git_loses(dirs): confirm(f"git reset {' '.join(rest)} discards uncommitted changes")
+    elif sub == "clean" and ("--force" in rest or any(r.startswith("-") and not r.startswith("--") and "f" in r for r in rest)) and not any(
+            r == "--dry-run" or (re.match(r"^-[a-z]*n", r)) for r in rest):
+        ignored = any(re.match(r"^-[a-zA-Z]*[xX]", r) for r in rest)
+        if git_loses(dirs, kinds=("??", "!!") if ignored else ("??",)): confirm("git clean -f deletes files that were never committed")
+    elif (sub == "checkout" and ("--" in rest or "." in rest or "-f" in rest or "--force" in rest)) or (
+            sub == "restore" and ("--staged" not in rest or "--worktree" in rest)):
+        paths = [r for r in (rest[rest.index("--") + 1:] if "--" in rest else rest) if not r.startswith("-")]
+        if git_loses(dirs, [] if "-f" in rest or "--force" in rest else paths): confirm(f"git {sub} overwrites uncommitted changes")
+    elif sub == "stash" and rest[:1] in (["drop"], ["clear"]): confirm("git stash drop/clear deletes stashed work")
+    elif sub in ("filter-branch", "filter-repo") or (sub == "reflog" and rest[:1] == ["expire"]):
+        confirm(f"git {sub} rewrites history and removes the copy it could be restored from")
 
-def check_rm(argv, env, cwd, scratch):
+def git_status(d, paths=(), ignored=False):
+    """`git status` lines for a directory, or None when git can't say (not a repo, too slow)."""
+    try:
+        r = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", d, "status", "--porcelain", "--untracked-files=normal"] +
+                           (["--ignored"] if ignored else []) + ["--"] + list(paths), capture_output=True, text=True, timeout=4,
+                           env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
+        return r.stdout.splitlines() if r.returncode == 0 else None
+    except Exception:
+        return None
+def git_loses(dirs, paths=(), kinds=None):
+    """True when the working tree holds uncommitted work the command would wipe (or git can't tell).
+    kinds: status codes that count; default is changed tracked files."""
+    for d in dirs:
+        if d and any(under(d, r) for r in safe_roots(None)): continue         # a scratch clone
+        st = git_status(d, paths, bool(kinds and "!!" in kinds)) if d else None
+        if st is None: return True
+        for line in st:
+            code, p = line[:2], line[3:].strip('"')
+            if code == "!!" and set(p.strip("/").split("/")) & ARTIFACT_DIRS: continue
+            if (code in kinds) if kinds else (code not in ("??", "!!")): return True
+    return False
+
+JUNK_NAMES = re.compile(r"^(\*?\.(pyc|pyo|orig|rej|log|tmp|bak|swp|o|class|map)|__pycache__|\.DS_Store|\*\.egg-info)$")
+def safe_roots(scratch):
+    return [os.path.realpath(p) for p in ["/tmp", "/private/tmp", "/var/folders", os.environ.get("TMPDIR", "/tmp")] + ([scratch] if scratch else [])]
+def deletable(p, roots):
+    """Deleting p loses nothing: temp, build output, already gone, or fully committed to git."""
+    real = os.path.realpath(p)
+    if any(under(real, r) and real != r for r in roots): return True
+    if not os.path.lexists(p): return True
+    if real == "/dev/null": return True
+    top = git_toplevel(os.path.dirname(real))
+    if not top:                                      # not a repo: build output by its own name, but not ~/bin
+        return os.path.basename(real) in ARTIFACT_DIRS and os.path.dirname(real) not in ("/", "/usr", "/usr/local", "/opt", HOME)
+    if real == top: return False
+    comps = set(os.path.relpath(real, top).split(os.sep))
+    if ".git" in comps: return False
+    if comps & ARTIFACT_DIRS: return True
+    if os.path.lexists(os.path.join(real, ".git")): return False
+    return git_status(top, [real], ignored=True) == []
+def check_rm(argv, env, dirs, scratch):
     flags = [a for a in argv[1:] if a.startswith("-") and a != "-"]
     recursive = any(("r" in f.lstrip("-") or "R" in f) for f in flags if not f.startswith("--")) or "--recursive" in flags
     if not recursive: return
-    targets = [expand(a, env) for a in argv[1:] if not a.startswith("-")]
-    if not targets: return
-    safe_roots = [os.path.realpath(p) for p in ["/tmp", "/private/tmp", "/var/folders", os.environ.get("TMPDIR", "/tmp")] + ([scratch] if scratch else [])]
+    check_delete([a for a in argv[1:] if not a.startswith("-")], env, dirs, scratch, "rm -r")
+def check_delete(targets, env, dirs, scratch, what):
+    roots = safe_roots(scratch)
     for t in targets:
-        if "$" in t or "*" in t or "?" in t or "`" in t:
-            confirm(f"rm -r with an unresolved/glob target '{t}' (user rule: ask before rm -rf outside /tmp and build artifacts)")
-        p = os.path.realpath(os.path.join(cwd, os.path.expanduser(t)))
-        if any(under(p, r) for r in safe_roots): continue
-        inside_repo = under(p, os.path.realpath(cwd))
-        comps = set(os.path.relpath(p, os.path.realpath(cwd)).split(os.sep)) if inside_repo else set()
-        if inside_repo and p != os.path.realpath(cwd) and comps & ARTIFACT_DIRS: continue
-        confirm(f"rm -r {t} is outside /tmp and build artifacts (user rule: ask first)")
+        t = re.sub(r"\$\{(\w+):?\?[^}]*\}", lambda m: "${%s}" % m[1] if m[1] in env or m[1] == "HOME" else m[0], t)
+        e = os.path.expanduser(expand(t, env))
+        if e.startswith(("$PWD", "${PWD}")) and len(dirs) == 1 and None not in dirs: e = next(iter(dirs)) + e.split("PWD", 1)[1].lstrip("}")
+        if re.match(r"^(\$\(mktemp\b|`mktemp\b|\$\{?TMPDIR\b)", e): continue        # a temp dir made by this command
+        if re.match(r"^\$\{[A-Za-z_]\w*:?\?[^}]*\}", e) and ".." not in e: continue   # "${T:?}/out": the shell stops if T is empty
+        if re.match(r"^\$(\w+|\{\w+\})$", e):
+            # the whole target is one variable: empty deletes nothing, and Claude Code's own delete check looks at it
+            ask(f"{what} {t}: the folder is in a variable this command doesn't set"); continue
+        lead = re.split(r"[$`]", e, maxsplit=1)[0]
+        if lead != e and lead and ".." not in e and all((d or os.path.isabs(lead)) and any(
+                under(os.path.realpath(os.path.dirname(os.path.join(d or "/", lead + "x"))), r) and
+                os.path.realpath(os.path.dirname(os.path.join(d or "/", lead + "x"))) != r for r in roots) for d in dirs): continue   # /tmp/work/$x
+        if "$" in e or "`" in e:
+            confirm(f"{what} '{t}': the folder is in a variable that isn't set in this command, so an empty one could delete the wrong place")
+            continue
+        for d in dirs:
+            if d is None and not os.path.isabs(e):
+                confirm(f"{what} {t}: the folder it runs in isn't known"); break
+            p = os.path.normpath(os.path.join(d or "/", e))
+            hits = [p] if not any(c in p for c in GLOB_CHARS) else glob.glob(p)[:500] + ([os.path.dirname(p)] if len(glob.glob(p)) > 500 else [])
+            bad = next((h for h in hits if not deletable(h, roots)), None)
+            if bad:
+                confirm(f"{what} {t}: {bad} holds files that aren't committed anywhere, so they can't be brought back"); break
+def check_find(argv, env, dirs, scratch):
+    if not ("-delete" in argv or any(a in ("-exec", "-execdir") and argv[i + 1:i + 2] and os.path.basename(argv[i + 1]) == "rm"
+                                     for i, a in enumerate(argv))): return
+    names = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a in ("-name", "-iname")]
+    if names and all(JUNK_NAMES.match(n) or n in ARTIFACT_DIRS for n in names): return
+    starts = list(itertools.takewhile(lambda a: not a.startswith(("-", "(", "!")), argv[1:])) or ["."]
+    check_delete(starts, env, dirs, scratch, "find -delete in")
 
 SQL_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "mongosh", "mongo", "redis-cli", "cockroach", "clickhouse-client", "dropdb"}
 SQL_DESTRUCTIVE = re.compile(r"\bDROP\s+(DATABASE|SCHEMA|TABLE|OWNED|ROLE|USER)\b|\bTRUNCATE\b|\bFLUSH(ALL|DB)\b|dropDatabase\(|\bDELETE\s+FROM\s+[\w.\"]+\s*(;|$|\"|')", re.I)
@@ -718,9 +948,15 @@ def dev_qa_exec(argv):
         return bool(ns) and any(ns_writable(ns, w) for w in ctxs.values())
     return False
 
+def local_db(argv):
+    """The command names this Mac as the database host (a compose stack's published port) and nothing prod-looking."""
+    text = " ".join(argv)
+    hosts = re.findall(r"(?:-h[ =]?|--host[= ]|@|host=|://)([\w.-]+)", text)
+    return bool(hosts) and all(h in LOCAL_HOSTS for h in hosts if not h.isdigit()) and any(h in LOCAL_HOSTS for h in hosts) and not PROD_RE.search(text)
+
 def check_sql(argv):
     names = {os.path.basename(a) for a in argv}
-    if names & SQL_CLIENTS and not dev_qa_exec(argv):
+    if names & SQL_CLIENTS and not dev_qa_exec(argv) and not local_db(argv):
         if "dropdb" in names: confirm("dropdb (user rule: ask before DROP DATABASE)")
         text = " ".join(argv)
         if SQL_DESTRUCTIVE.search(text): confirm("destructive SQL (DROP/TRUNCATE/DELETE without WHERE) — user rule: ask first")
@@ -739,7 +975,7 @@ def url_hosts(argv, env, a0):
             skip = True; continue
         a = expand(a, env)
         if a in ("-x", "--proxy"): continue
-        m = re.match(r"^[a-z][a-z0-9+.-]*://(\[[^\]]+\]|[^/:?#]+)", a, re.I)
+        m = re.match(r"^[a-z][a-z0-9+.-]*://(?:[^/@\s]*@)?(\[[^\]]+\]|[^/:?#]+)", a, re.I)
         if m: hosts.append(m.group(1)); continue
         if a.startswith("-"): continue
         if a0 in ("scp", "sftp", "rsync"):
@@ -784,7 +1020,7 @@ def check_network(argv, env):
     for h in hosts:
         h2 = h.strip("[]").lower()
         if "$" in h2: ask(f"{a0} to an unresolved host '{h}' (user rule: non-localhost network needs approval)")
-        if h2 in LOCAL_HOSTS or h2.endswith(".localhost") or h2.startswith("127."): continue
+        if is_local_host(h2): continue
         ask(f"{a0} to {h} leaves this machine (user rule: ask first; use WebFetch for docs)")
 
 # Interpreter one-liners (`node -e`, `python3 -c`, …) and interpreter-fed heredocs are programs the
@@ -804,7 +1040,7 @@ NET_CODE_RE = re.compile(r"\bhttps?\b|\bsocket|stream_socket|\bfetch\b|\brequest
     r"|require\(\s*['\"](?:node:)?(?:net|tls|dgram)['\"]|\bLWP\b|open-uri|fsockopen|\bsmtplib\b|\bftplib\b|\bparamiko\b", re.I)
 def is_local_host(h):
     h = h.strip("[]").lower()
-    return h in LOCAL_HOSTS or h.endswith(".localhost") or h.startswith("127.")
+    return h in LOCAL_HOSTS or h.endswith((".localhost", "localhost.localstack.cloud")) or h.startswith("127.")
 def network_in_code(code):
     """Why this code does network I/O (a remote URL literal or a network API), or None."""
     remote = [h for h in URL_LIT_RE.findall(code) if not is_local_host(h)]
@@ -853,7 +1089,7 @@ def check_cloud(argv, env):
             elif words[0] not in TF_OFFLINE:
                 ask(f"{a0} {words[0]} reads or changes real state/infrastructure with cloud credentials (agents run fmt, validate, init -backend=false)")
     if a0 in ("npm", "pnpm", "yarn") and argv[1:2] == ["publish"] or a0 in ("twine",) or (a0 == "cargo" and argv[1:2] == ["publish"]):
-        confirm("publishing a package leaves this machine (irreversible)")
+        if "--dry-run" not in argv: confirm("publishing a package can't be undone")
     if a0 == "claude" and any(a in ("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions") for a in argv):
         deny("agents may not launch unguarded Claude sessions")
 
@@ -868,7 +1104,7 @@ def check_crane(argv, env):
         host = a.split("/")[0]
         if not ("." in host or ":" in host or host == "localhost"): continue   # linux/amd64, repo/name
         h = host.rsplit(":", 1)[0].strip("[]").lower() if not host.startswith("[") else host.split("]")[0].strip("[").lower()
-        if h in LOCAL_HOSTS or h.endswith(".localhost") or h.startswith("127."): continue
+        if is_local_host(h): continue
         ask(f"crane against {host} leaves this machine (a remote registry push/copy/tag is a release step for a human or CI)")
 
 # Release scripts for the EKS environments (staging, prod): human or CI only, like /deploy --target=staging|prod.
@@ -877,8 +1113,9 @@ def check_crane(argv, env):
 EKS_SCRIPTS = re.compile(r"(^|/)(deploy-eks|promote-eks|eks-bootstrap|eks-outputs)\.sh$")
 ENV_SCRIPTS = {"deploy.sh", "seed.sh", "env-reset.sh", "smoke.sh"}
 # Any other project script may change dev/qa infra; one handed a staging/prod environment is not.
+# A bare `live` is a test mode or build tag, not an environment; `--env=live` is one.
 # Matches a whole argument (`prod`, `shop-prod`, `--env=staging`), so prose like `--fact "prod is ..."` passes.
-ENV_ARG = re.compile(r"^(?:--?[a-z_-]*(?:env|target|environment|namespace|ns|stage)=)?(?:[a-z0-9_]+-)?(?:prod|production|prd|live|staging)$", re.I)
+ENV_ARG = re.compile(r"^(?:--?[a-z_-]*(?:env|target|environment|namespace|ns|stage)=)?(?:[a-z0-9_]+-)?(?:prod|production|prd|staging)$|^--?[a-z_-]*(?:env|target|environment|namespace|ns|stage)=(?:[a-z0-9_]+-)?live$", re.I)
 ENV_VARS = {"ENV", "ENV_KIND", "TARGET", "TARGET_ENV", "DEPLOY_ENV", "ENVIRONMENT", "STAGE", "NAMESPACE", "NS", "APP_ENV"}
 def check_release_scripts(argv, env):
     a = argv
@@ -910,6 +1147,8 @@ def check_gh(argv, env):
     grp, sub = (words + ["", ""])[:2]
     if grp == "auth" and (sub == "token" or (sub == "status" and any(x in ("-t", "--show-token") for x in args))):
         deny("gh auth token / --show-token prints the GitHub credential; agents never read it")
+    if (grp, sub) in (("repo", "delete"), ("release", "delete")) or (grp == "repo" and sub == "edit" and any(x.startswith("--visibility") for x in args)):
+        confirm(f"gh {grp} {sub} can't be undone (deletes it, or shows the code to everyone)")
     if sub in GH_ASK.get(grp, ()):
         ask(f"gh {grp} {sub} changes credentials, repo settings or published artifacts (human approves)")
     if grp == "workflow" and sub == "run":
@@ -925,6 +1164,7 @@ def check_gh(argv, env):
             elif re.match(r"^-X[A-Za-z]+$", x): method = x[2:]
         has_body = any(x in ("-f", "-F", "--field", "--raw-field", "--input") or x.startswith(("--field=", "--raw-field=", "--input="))
                        for x in args)
+        if method and method.upper() == "DELETE": confirm("gh api DELETE removes something on GitHub for good")
         if (method and method.upper() != "GET") or (has_body and not method) or any("mutation" in x for x in args):
             ask("gh api write call (POST/PUT/PATCH/DELETE or GraphQL mutation) changes GitHub state (human approves)")
 
@@ -935,7 +1175,9 @@ def check_kind_k3d(argv):
 
 def check_chmod(argv):
     if os.path.basename(argv[0]) == "chmod" and any(a in ("777", "a+rwx", "ugo+rwx", "0777") for a in argv[1:]):
-        confirm("chmod 777 (user rule: ask first)")
+        if any(os.path.isabs(os.path.expanduser(a)) and not any(under(os.path.realpath(os.path.expanduser(a)), r) for r in safe_roots(None) + [os.path.realpath(CWD)])
+               for a in argv[1:] if not a.startswith("-") and not re.match(r"^[0-7augorwx+=,-]+$", a)):
+            confirm("chmod 777 outside this project opens those files to every account on the machine")
 
 # ---------------------------------------------------------------- shell state: cwd (cd) and exported vars
 class ShellState:
@@ -1229,39 +1471,50 @@ def check_aws(argv, env, st, prefix, redirected, pipe_next):
 
 # ---------------------------------------------------------------- driver
 KUBE_TOOLS = {"kubectl", "kubecolor", "oc", "stern"}
+def loop_values(items, env):
+    """`for x in a b; do ...`: every value the loop variables take, so a body naming $x is checked with
+    the real names instead of being refused for an unknown one. Unknown lists stay unresolved."""
+    names = {}
+    for it in items:
+        if it[0] == "seg" and it[1][:1] == ["for"] and len(it[1]) > 3 and it[1][2] == "in":
+            words = [w for v in it[1][3:] for w in brace_expand(expand(v, env))]
+            if len(words) <= 12 and not any(c in w for w in words for c in "$`*?["): names[it[1][1]] = words
+    combos = 1
+    for k in list(names):
+        combos *= len(names[k])
+        if combos > 24: del names[k]; combos = 24
+    return [dict(zip(names, vals)) for vals in itertools.product(*names.values())]
+
 def check_command(cmd, cwd, scratch, depth=0, env=None, st=None):
-    if depth > 4: ask("command nesting too deep to analyse")
-    env = dict(env or {})
-    st = st.copy() if st else ShellState(cwd)
-    seen = len(INTERP_BODIES)
-    cmd, shell_bodies, subst_bodies = split_heredocs(cmd)
-    for consumer, body in INTERP_BODIES[seen:]:
-        why = network_in_code(body)
-        if why:
-            ask(f"{consumer} script from a heredoc does network I/O ({why}); network egress from inline code needs approval")
-    for b in shell_bodies:
-        check_command(b, cwd, scratch, depth + 1, env, st)
-    for b in subst_bodies:
-        for body in nested_bodies(b):
-            check_command(body, cwd, scratch, depth + 1, env, st)
-    items = segments(cmd, env)
+    if depth > 6: ask("command nesting too deep to analyse"); return
+    items = segments(cmd, env or {})
+    for bound in loop_values(items, env or {}):
+        run_items(items, cwd, scratch, depth, dict(env or {}, **bound), st.copy() if st else ShellState(cwd))
+
+def run_items(items, cwd, scratch, depth, env, st):
     for idx, item in enumerate(items):
         if item[0] == "sep":
             st.on_sep(item[1]); continue
         seg, redirected = item[1], item[2]
-        for tok in seg:
-            for body in nested_bodies(tok):
+        for tok in list(seg) + list(seg.reads):
+            for body in getattr(tok, "subs", ()):
                 check_command(body, cwd, scratch, depth + 1, env, st)
+        for r in seg.reads:
+            if secret_hit(expand(r, env), cwd): deny(f"{r} is a secret path (admin kubeconfig / ssh / cloud or registry credentials); agents never read or copy it")
+        if seg[:1] in (["for"], ["select"], ["case"]): continue
+        nxt = items[idx + 2][1] if idx + 2 < len(items) and items[idx + 1] in (("sep", "|"), ("sep", "|&")) and items[idx + 2][0] == "seg" else None
         prefix = leading_assignments(seg, env)
         argv = strip_wrappers(list(seg), env)   # consumes VAR=value prefixes / standalone assignments into env
         if not argv:
+            check_heredocs(seg.docs, "", argv, nxt, cwd, scratch, depth, env, st)
             st.after_segment(seg, argv, env); continue
         argv[0] = expand(argv[0], env)
         if "$" in argv[0]: ask(f"command name is an unresolved variable ({argv[0]})")
         a0 = os.path.basename(argv[0])
-        if a0 in ("bash", "sh", "zsh", "dash") and "-c" in argv:
-            i = argv.index("-c")
-            if i + 1 < len(argv): check_command(argv[i + 1], cwd, scratch, depth + 1, env, st)
+        check_heredocs(seg.docs, a0, argv, nxt, cwd, scratch, depth, env, st)
+        ci = next((i for i, a in enumerate(argv[1:], 1) if re.match(r"^-[a-zA-Z]*c$", a)), None) if a0 in SHELLS else None
+        if ci:
+            if ci + 1 < len(argv): check_command(argv[ci + 1], cwd, scratch, depth + 1, env, st)
             continue
         if a0 == "eval":
             check_command(" ".join(argv[1:]), cwd, scratch, depth + 1, env, st); continue
@@ -1269,29 +1522,37 @@ def check_command(cmd, cwd, scratch, depth=0, env=None, st=None):
         check_secret_args(argv, env, cwd)
         check_keychain(argv)
         check_interpreter(argv)
-        if a0 in KUBE_TOOLS: check_kubectl(argv, env)
-        elif a0 == "helm": check_helm(argv, env)
+        known = [expand(a, env) for a in argv]        # $e in a loop over real names, X=... earlier in the command
+        if a0 in KUBE_TOOLS: check_kubectl(known, env)
+        elif a0 == "helm": check_helm(known, env)
         elif a0 in ("kubectx", "kubens", "k9s"): deny(f"{a0} changes/uses ambient kube context; use kubectl with the pinned KUBECONFIG and an explicit -n")
-        elif a0 in ("limactl", "lima"): check_limactl(argv, env)
-        elif a0 in ("docker", "docker-compose"): check_docker(argv, env)
-        elif a0 == "git": check_git(argv, env, st.cands)
-        elif a0 == "rm": check_rm(argv, env, cwd, scratch)
-        elif a0 == "find" and ("-delete" in argv or ("-exec" in argv and "rm" in argv)): confirm("find -delete/-exec rm (user rule: ask before bulk deletion)")
+        elif a0 in ("limactl", "lima"): check_limactl(known, env)
+        elif a0 in ("docker", "docker-compose"): check_docker(known, env)
+        elif a0 == "git": check_git(known, env, st.cands)
+        elif a0 == "rm": check_rm(argv, env, st.cands, scratch)
+        elif a0 == "find": check_find(argv, env, st.cands, scratch)
         aws_argv = argv if a0 == "aws" else (["aws"] + argv[3:] if interpreter_name(a0) == "python" and argv[1:3] == ["-m", "awscli"] else None)
         if aws_argv:
-            nxt = None
-            if idx + 2 < len(items) and items[idx + 1] == ("sep", "|") or idx + 2 < len(items) and items[idx + 1] == ("sep", "|&"):
-                nxt = items[idx + 2][1] if items[idx + 2][0] == "seg" else None
             check_aws(aws_argv, env, st, prefix, redirected, nxt)
-        check_sql(argv)
+        check_sql(known)
         check_network(argv, env)
         check_cloud(argv, env)
         check_crane(argv, env)
-        check_release_scripts(argv, env)
-        check_gh(argv, env)
+        check_release_scripts(known, env)
+        check_gh(known, env)
         check_kind_k3d(argv)
         check_chmod(argv)
         st.after_segment(seg, argv, env)
+
+def check_heredocs(docs, a0, argv, nxt, cwd, scratch, depth, env, st):
+    """A heredoc is data (a file, notes), unless a shell reads it. $(...) in an unquoted one always runs."""
+    to_shell = a0 in SHELLS or (nxt and os.path.basename(nxt[0]) in SHELLS)
+    for d in docs:
+        if to_shell: check_command(d.body, cwd, scratch, depth + 1, env, st); continue
+        why = network_in_code(d.body) if interpreter_name(a0) else None
+        if why: ask(f"{a0} script from a heredoc does network I/O ({why}); network egress from inline code needs approval")
+        if not d.literal:
+            for body in Lexer(d.body).all_subs(): check_command(body, cwd, scratch, depth + 1, env, st)
 
 def check_skill(ti):
     name = str(ti.get("skill", "")); args = str(ti.get("args", ""))
@@ -1317,13 +1578,20 @@ def check_read(ti, tool=""):
 
 ASK_PASSTHROUGH = os.environ.get("SDLC_GUARD_ASK", "passthrough") != "prompt"
 ASK_LOG = os.environ.get("SDLC_GUARD_ASK_LOG", os.path.expanduser("~/.claude/sdlc-guard-asks.log"))
+SECRET_TEXT = re.compile(r"(?i)((?:password|passwd|secret|token|api[_-]?key|authorization)[\w-]*[\"']?\s*[=: ]\s*[\"']?(?:bearer |basic )?)[^\s\"']{6,}|\b(AKIA[0-9A-Z]{16}|gh[pousr]_\w{20,}|sk-[\w-]{20,})|(://[^/\s:@]+:)[^@\s]+@")
+NOISE = ("could not be parsed", "unresolved variable", "from a heredoc")      # nothing anyone can act on
 def log_ask(tool, ti, reason):
+    """Only this account can read the log; secrets are masked, noise is left out, and it stays under ~2 MB."""
+    if any(n in reason for n in NOISE): return
     try:
         import datetime
-        what = ti.get("command") or ti.get("file_path") or ti.get("skill") or ""
-        with open(ASK_LOG, "a") as f:
+        what = SECRET_TEXT.sub(lambda m: (m.group(1) or m.group(3) or "") + "***", str(ti.get("command") or ti.get("file_path") or ti.get("skill") or ""))
+        if os.path.exists(ASK_LOG) and os.path.isfile(ASK_LOG) and os.path.getsize(ASK_LOG) > 1_000_000: os.replace(ASK_LOG, ASK_LOG + ".1")
+        fd = os.open(ASK_LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        if os.path.isfile(ASK_LOG): os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "a") as f:
             f.write(json.dumps({"ts": datetime.datetime.now().isoformat(timespec="seconds"), "tool": tool,
-                                "reason": reason, "input": str(what)[:2000], "cwd": CWD}) + "\n")
+                                "reason": reason, "input": what[:300], "cwd": CWD}) + "\n")
     except Exception:
         pass
 
@@ -1344,19 +1612,18 @@ def main():
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                           "permissionDecisionReason": "sdlc-guard: " + str(e)}}))
         sys.stderr.write("sdlc-guard: " + str(e) + "\n"); sys.exit(2)
-    except Ask as e:
-        if ASK_PASSTHROUGH and not isinstance(e, Confirm):
-            log_ask(tool, ti, str(e))
-            sys.exit(0)                     # no opinion: the normal permission flow decides
+    why = CONFIRMS[0] if CONFIRMS else ASKS[0] if ASKS else None
+    if why and ASK_PASSTHROUGH and not CONFIRMS:
+        log_ask(tool, ti, why)                  # no opinion: the normal permission flow decides
+    elif why:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                          "permissionDecisionReason": "sdlc-guard: " + str(e)}}))
-        sys.exit(0)
+                          "permissionDecisionReason": "sdlc-guard: " + why}}))
     sys.exit(0)
 
 main()
 PYEOF
 ERRF="$(mktemp -t sdlc-guard.XXXXXX)"
-OUT="$(printf '%s' "$INPUT" | "$PY" -c "$PYCODE" 2>"$ERRF")"
+OUT="$(printf '%s' "$INPUT" | "$PY" -I -S -c "$PYCODE" 2>"$ERRF")"
 RC=$?
 ERR="$(cat "$ERRF" 2>/dev/null)"; rm -f "$ERRF"
 if [ $RC -eq 0 ] || [ $RC -eq 2 ]; then

@@ -49,14 +49,15 @@ ALLOW = [
     "Bash(pytest*)", "Bash(jq *)",
 ]
 ASK = [
-    "Bash(docker system prune*)",
-    "Bash(dropdb *)", "Bash(chmod 777 *)", "Bash(chmod -R 777 *)",
+    "Bash(docker system prune*--volumes*)", "Bash(dropdb *)",
     "Bash(terraform apply*)", "Bash(terraform destroy*)", "Bash(npm publish*)",
 ]
 # Rules earlier versions added that the owner has since lifted: removed from settings on every run.
 # helm uninstall / delete in <app>-dev/<app>-qa is the agent's call (owner decision 2026-10-12); the guard
 # still refuses them in any namespace that isn't writable (prod, system).
-LIFTED_ASK = ["Bash(helm uninstall *)", "Bash(helm delete *)"]
+# docker system prune without --volumes only removes what can be rebuilt; chmod 777 inside a project is harmless and
+# the guard asks about the rest (owner decision 2026-12-26: stop only for what can't be undone).
+LIFTED_ASK = ["Bash(helm uninstall *)", "Bash(helm delete *)", "Bash(docker system prune*)", "Bash(chmod 777 *)", "Bash(chmod -R 777 *)"]
 # Rules a settings prefix can't scope by repo or environment: the guard decides these instead (git in the
 # framework repo and git.trusted_repos, local compose volumes as dev; owner decision 2026-10-28), so they
 # are REMOVED from existing settings. Under --narrow they stay as ask rules.
