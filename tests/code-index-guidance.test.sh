@@ -91,6 +91,26 @@ rb() { python3 .claude/hooks/sdlc-graph.py brief --root "$R" --phase 1 --agents 
 ok "brief: a reversed decision is one marked line, an active one is quoted" 'for f in "" "Component: orders"; do T=$(rb code_reviewer_I "$f"); grep -q new-text <<<"$T" && grep -q intro-line <<<"$T" && ! grep -q old-text <<<"$T" && grep -q "D-001 Old rule \[REVERSED" <<<"$T" || exit 1; done'
 ok "planning: the agents that set rules test them first, with combinations" 'for a in phase_assumptions_analyzer decision_researcher spec_writer adr_agent impl_guidelines_agent spec_verifier; do grep -q "decision-check.md" .claude/agents/core/$a.md || exit 1; done; grep -q "Combinations" .claude/skills/core/decision-check.md'
 ok "planning: an absolute rule states its range, and security rules stay absolute" 'grep -q "say where it holds" .claude/agents/core/brd_agent.md && grep -q "never add a range to those" .claude/agents/core/brd_agent.md && grep -q "Absolute rules without a range" .claude/agents/core/spec_verifier.md && grep -q "a range added to one of them = \*\*BLOCKING" .claude/agents/core/spec_verifier.md'
+ok "models: the list in model-routing.md, the inventory and the agents' own files agree" 'python3 - <<"PY"
+import glob, os, re
+fm = {}
+for f in glob.glob(".claude/agents/core/*.md") + glob.glob(".claude/agents/templates/*.tmpl"):
+    h = open(f).read().split("\n---", 1)[0]
+    fm[re.sub(r"\..*", "", os.path.basename(f))] = tuple(re.search(rf"^{k}: *(\S+)", h, re.M).group(1) for k in ("model", "effort"))
+line = next(l for l in open(".claude/skills/core/model-routing.md") if l.startswith("- **`sonnet`:**"))
+listed = set(re.findall(r"`(\w+)`", line.split("These are:")[1]))
+assert listed == {k for k, v in fm.items() if v[0] == "sonnet"}, listed ^ {k for k, v in fm.items() if v[0] == "sonnet"}
+for a, m in re.findall(r"\| `(\w+)` \| ((?:opus|sonnet)/\w+) \|", open(".claude/agents/INVENTORY.md").read()):
+    assert a not in fm or "/".join(fm[a]) == m, (a, m, fm[a])
+PY'
+ok "models: generated agents keep the model of their template" 'grep -q "keeps the .model. and .effort. of its template" .claude/agents/core/agent_factory.md && grep -q "equal those of the template" .claude/commands/init.md && ! grep -q "every agent is .model: opus" .claude/commands/init.md'
+ML="$W/model"; mkdir -p "$ML/.claude/agents/generated" "$ML/.claude/agents/rule_board"
+printf -- '---\nname: own_a\nmodel: opus\n---\n<!-- BEGIN operating-contract -->\n' > "$ML/.claude/agents/generated/own_a.md"
+printf -- '---\nname: other_a\nmodel: opus\n---\nnot a framework agent\n' > "$ML/.claude/agents/other_a.md"
+cp "$ML/.claude/agents/generated/own_a.md" "$ML/.claude/agents/rule_board/rule_a.md"
+lock() { printf '{"hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"subagent_type":"%s","prompt":"p","description":"d"%s}}' "$1" "${2:+,\"model\":\"$2\"}" | HOME="$W" CLAUDE_PROJECT_DIR="$ML" python3 .claude/hooks/agent-brief.py; }
+ok "models: another model for a framework agent is removed, the rest of the start is kept" 'lock own_a sonnet | jq -e ".hookSpecificOutput.updatedInput == {\"subagent_type\":\"own_a\",\"prompt\":\"p\",\"description\":\"d\"} and (.hookSpecificOutput | has(\"permissionDecision\") | not)" >/dev/null'
+ok "models: fable, the own model, no model, other agents and the off switch are left alone" '[ -z "$(lock own_a fable; lock own_a opus; lock own_a; lock other_a sonnet; lock rule_a sonnet; lock missing sonnet; SDLC_MODEL_LOCK=0 lock own_a sonnet)" ]'
 ok "house style: copied into the guidelines" 'grep -q "house-style.md" .claude/agents/core/impl_guidelines_agent.md'
 python3 - "$L" <<'PY'
 import sys

@@ -10,7 +10,7 @@ All agent files use YAML frontmatter (delimited by `---`) to declare metadata. T
 |-------|------|-------------|---------|
 | `name` | `string` | Unique snake_case identifier for the agent | `brd_agent`, `code_reviewer_I` |
 | `description` | `string` | What the agent produces **and when to use it** - Claude Code routes delegation on this text | `"First-pass code review for idioms and naming. Use in the /develop review wave before code_reviewer_II."` |
-| `model` | `enum` | Model to use. Fleet default is `opus` (Claude Opus 5.5); tune cost and speed with `effort`, not smaller models | `opus` |
+| `model` | `enum` | Model to use: `opus` by default, `sonnet` for scripted work that a later step checks. The list is in `~/.claude/skills/core/model-routing.md` | `opus` |
 | `effort` | `enum` | Thinking effort (Opus 5.5 defaults to `medium` when unset): `high` for reviewers, verifiers, security and implementation; `medium` for writers and planners; `low` for mechanical runners | `high` |
 | `disallowedTools` | `string` | Always `Skill`. With that tool, Claude Code puts the list of every installed skill and command in the agent's context: 7,700 tokens, or 11,300 when the project also has its own copy of the commands, sent again on every turn (measured 2026-12-26). Agents read skill files by path and never call the tool (0 calls in 167 agent runs) | `Skill` |
 | `category` | `enum` | Functional category for grouping | See category values below |
@@ -19,7 +19,8 @@ All agent files use YAML frontmatter (delimited by `---`) to declare metadata. T
 
 | Value | When to Use |
 |-------|-------------|
-| `opus` | Every agent (Claude Opus 5.5). Depth and cost are tuned with `effort`, not by switching to a smaller model - see `~/.claude/skills/core/model-routing.md` |
+| `opus` | The default: planning, specifications, product code, reviews that need judgment |
+| `sonnet` | Work that follows a script, template or inventory and is checked by a later step. Listed in `~/.claude/skills/core/model-routing.md` |
 
 ### Valid `category` Values
 

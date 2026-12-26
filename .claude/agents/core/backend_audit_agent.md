@@ -1,7 +1,7 @@
 ---
 name: backend_audit_agent
 description: "Audits the current backend codebase against the phase specs and writes a gap report (missing, incomplete, broken) that implementation agents build from. Use as the first step of /develop for a phase."
-model: opus
+model: sonnet
 effort: medium
 disallowedTools: Skill
 category: quality

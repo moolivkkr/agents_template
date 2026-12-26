@@ -244,7 +244,7 @@ The `solution_selector` agent additionally writes the full rationale + rubric ta
 
 | Concern | Skill | Question answered |
 |---|---|---|
-| Which **model and effort** per agent | `model-routing.md` | Opus 5.5 at frontmatter effort; Fable for escalation and cross-model verification |
+| Which **model and effort** per agent | `model-routing.md` | the model and effort in the agent's frontmatter; Fable for escalation and cross-model verification |
 | Which **workflow depth** (waves) | `scale-adaptive-depth.md` | skip / light / full / full+ADR |
 | **How many Wave-2 attempts** (this skill) | `candidate-selection.md` | 1 (default) vs N candidates + select |
 

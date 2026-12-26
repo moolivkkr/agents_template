@@ -388,7 +388,7 @@ For each agent in `.claude/agents/generated/`:
 1. **Template variable resolution:** No remaining `{{PLACEHOLDER}}` tokens in the file
 2. **Skill pack existence:** Every path in `skill_packs:` → file exists in `~/.claude/skills/`
 3. **Input path validity:** Every `input.required` path will exist after `/plan` or `/develop` creates it
-4. **Model and effort:** every agent is `model: opus` (Claude Opus 5.5); `effort` is `high` for review/judgment and implementation agents, `medium` for generation and planning agents, `low` for execution/scanning agents (see `~/.claude/skills/core/model-routing.md`)
+4. **Model and effort:** `model` and `effort` equal those of the template the agent came from (compare the two files). An agent without a template: `opus`/`high` when it writes product code, `sonnet`/`medium` when it writes tests (see `~/.claude/skills/core/model-routing.md`)
 5. **Dependency reciprocity:** If agent A lists B in `upstream`, agent B should list A in `downstream`
 
 **Output:** `agent_state/init/agent_validation.md`

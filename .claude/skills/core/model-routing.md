@@ -1,6 +1,6 @@
 ---
 skill: model-routing
-description: Model and effort policy for spawned agents - Opus 5.5 everywhere with per-agent effort, Fable only for escalation and cross-model verification; the complexity score that other skills consume
+description: Model and effort policy for spawned agents - set per agent in its frontmatter (Opus by default, Sonnet for scripted work), Fable only for escalation and cross-model verification; the complexity score that other skills consume
 version: "2.0"
 tags:
   - model-routing
@@ -14,9 +14,14 @@ tags:
 
 ## Policy
 
-Every agent runs on Claude Opus 5.5 (`model: opus` in its frontmatter) at the `effort` its frontmatter sets: `high` for reviewers, verifiers, security and implementation agents, `medium` for writers and planners, `low` for mechanical runners. One model family means one prompt-cache namespace across the pipeline, and on current models the strongest model at a lower effort matches or beats a smaller model at a higher one, at a similar cost per completed task.
+Each agent's frontmatter sets its `model` and `effort`. That is the only place where they are chosen.
 
-**When spawning an agent, don't pass a `model` parameter.** A per-launch `model` overrides the agent's frontmatter, so passing one silently undoes the policy above. The exceptions below are the only times to pass it:
+- **`opus` (the default):** agents that decide, design, write product code or judge it: planning, specifications, coding, correctness, architecture and security reviews, and reconciling specifications with code. A mistake there can start a fix round, which costs far more than a cheaper model saves.
+- **`sonnet`:** agents that follow a script, a template or an inventory, and whose work a later step checks. On the same tokens it cost about half as much as Opus in two measured builds (2026-12-26). These are: `acceptance_test_agent`, `agent_factory`, `backend_audit_agent`, `code_quality_verifier`, `demo_documenter`, `demo_executor`, `demo_validator`, `dependency_scanner`, `documentation_agent`, `e2e_orchestrator`, `integration_test_agent`, `manual_test_agent`, `mobile_e2e_orchestrator`, `performance_agent`, `spec_test_reconciler`, `system_test_agent`, `test_runner`, `ui_audit_agent`, `ui_test_agent`, `unit_test_agent`.
+
+`effort` is `high` for reviewers, verifiers, security and implementation agents, `medium` for writers and planners, `low` for mechanical runners. To move an agent to another model, change its frontmatter and this list together, and replay it on a project with planted faults first (`scripts/replay-agent.sh`) when it is a reviewer.
+
+**When spawning an agent, don't pass a `model` parameter.** A per-launch `model` overrides the agent's frontmatter, so passing one silently undoes the policy above. The `agent-brief.py` hook removes any other value than `fable` when the agent is one of the framework's, so the agent runs on its own model (off: `SDLC_MODEL_LOCK=0`). The exceptions below are the only times to pass it:
 
 | Situation | Pass | Why |
 |---|---|---|

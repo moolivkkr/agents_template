@@ -332,7 +332,7 @@ Before starting the pipeline, estimate total token usage for this phase. These e
 3. Count previous phases for regression: `PREV_PHASES = PHASE - 1`
 4. Base estimates per agent (input + output tokens):
 
-| Agent | Effort (all Opus 5.5) | Estimated Tokens | When |
+| Agent | Effort | Estimated Tokens | When |
 |-------|-------|-----------------|------|
 | backend_audit_agent | medium | ~15K | Always |
 | ui_audit_agent | medium | ~15K | If HAS_UI |

@@ -113,7 +113,7 @@ passing phases*. They never trade a failure for points elsewhere. The hard failu
 
 For the highest-risk claims (security-critical code, tenant isolation, "the bug is fixed"),
 run the verification on a **different model** than the one that produced the work — a model
-verifying its own output shares its blind spots. Work is produced on Opus 5.5, so launch the verifier
+verifying its own output shares its blind spots. Product code is written on Opus, so launch the verifier
 with `model: fable` (see `model-routing.md`), in a fresh context that did not produce the work. The verifier is prompted to **refute**:
 
 ```text

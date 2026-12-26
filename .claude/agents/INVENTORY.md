@@ -111,7 +111,7 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
 | `brd_writer` | opus/medium | analysis.yaml | docs/BRD.md | Subagent of brd_agent |
 | `product_manager` | opus/medium | docs/BRD.md, change request | docs/BRD.md (amended), docs/user-stories/ | Post-init BRD amendments |
 | `impl_guidelines_agent` | opus/medium | docs/BRD.md | docs/IMPLEMENTATION_GUIDELINES.md | Tech stack confirmation |
-| `agent_factory` | opus/medium | IMPLEMENTATION_GUIDELINES.md | .claude/agents/generated/ | Generates project-specific agents |
+| `agent_factory` | sonnet/medium | IMPLEMENTATION_GUIDELINES.md | .claude/agents/generated/ | Generates project-specific agents |
 
 ### Product Workflow Intelligence
 
@@ -163,13 +163,13 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
 
 | Agent | Model/effort | Input | Output | Notes |
 |---|---|---|---|---|
-| `test_runner` | opus/low | agent_registry.json | test_results.md (+ .json) | Executes test commands; Wave 3v independent re-run that cross-checks every writer's pass/fail counts |
-| `acceptance_test_agent` | opus/high | BRD, PHASE_PLAN, guidelines | acceptance_report.md | Final validation before gate |
-| `e2e_orchestrator` | opus/medium | guidelines, phase manifests | e2e test results | End-to-end workflow tests |
-| `performance_agent` | opus/medium | BRD (NFR-PERF-*) | performance report | Load tests, latency/throughput |
-| `system_test_agent` | opus/medium | BRD | system smoke test results | Cross-phase boundary tests |
-| `manual_test_agent` | opus/medium | PHASE_PLAN | manual test plan | Structured QA plan for humans |
-| `mobile_e2e_orchestrator` | opus/medium | mobile_test_agent manifest, guidelines §Mobile | mobile_e2e_results.md (+ .json) | Builds RN release binaries, boots iOS simulator + Android emulator matrix, runs every device flow per platform/slot with evidence |
+| `test_runner` | sonnet/medium | agent_registry.json | test_results.md (+ .json) | Executes test commands; Wave 3v independent re-run that cross-checks every writer's pass/fail counts |
+| `acceptance_test_agent` | sonnet/high | BRD, PHASE_PLAN, guidelines | acceptance_report.md | Final validation before gate |
+| `e2e_orchestrator` | sonnet/medium | guidelines, phase manifests | e2e test results | End-to-end workflow tests |
+| `performance_agent` | sonnet/medium | BRD (NFR-PERF-*) | performance report | Load tests, latency/throughput |
+| `system_test_agent` | sonnet/medium | BRD | system smoke test results | Cross-phase boundary tests |
+| `manual_test_agent` | sonnet/medium | PHASE_PLAN | manual test plan | Structured QA plan for humans |
+| `mobile_e2e_orchestrator` | sonnet/medium | mobile_test_agent manifest, guidelines §Mobile | mobile_e2e_results.md (+ .json) | Builds RN release binaries, boots iOS simulator + Android emulator matrix, runs every device flow per platform/slot with evidence |
 | `mobile_test_agent` (template) | opus/medium | api-contracts.md, specs, guidelines §Mobile | RN tests + mobile_test_results.md | Jest+RNTL component/integration, Maestro/Detox/Appium device flows, platform-behaviour + mobile a11y (TC-MCMP/MINT/ME2E/MPLT/MA11Y) |
 
 ### Review & Security
@@ -187,9 +187,9 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
 | `ui_standards_auditor` | opus/high | running web + RN app, wireframes, stitch.json | ui_standards_audit.md (+ .json) + ui_standards_stitch_requests.json | Every page vs design standards + its Stitch baseline; maintains all-pages Stitch coverage; routes drift → developers, gaps → Stitch |
 | `mobile_platform_auditor` | opus/high | native config, device, mobile_e2e_results | mobile_platform_audit.md (+ .json) | VoiceOver/TalkBack + touch targets + text scale, permissions, secure storage, cleartext/ATS, deep links, iOS/Android parity; runs in /develop mobile phases |
 | `phase_reviewer` | opus/high | requirements, phase diff, running app | phase_review.md (+ .json) | Direct track: the one combined review |
-| `code_quality_verifier` | opus/high | guidelines, manifest | quality_gate_verification.md | TODO/stub/secret/import checks |
+| `code_quality_verifier` | sonnet/high | guidelines, manifest | quality_gate_verification.md | TODO/stub/secret/import checks |
 | `design_quality_reviewer` | opus/medium | wireframes, guidelines | design quality report | UI spec quality validation |
-| `dependency_scanner` | opus/low | guidelines | dependency scan results | CVE detection, license compliance |
+| `dependency_scanner` | sonnet/low | guidelines | dependency scan results | CVE detection, license compliance |
 
 ### Reconciliation
 
@@ -199,7 +199,7 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
 | `spec_verifier` | opus/high | BRD, PHASE_PLAN, specs | VERIFICATION_REPORT.md | Step 1: specs are complete |
 | `brd_spec_reconciler` | opus/high | BRD, PHASE_PLAN, specs | brd_vs_specs.md | Step 2: BRD matches specs |
 | `spec_impl_reconciler` | opus/high | specs, manifest | specs_vs_impl.md | Step 3: specs match code |
-| `spec_test_reconciler` | opus/high | specs, test results | specs_vs_tests.md | Step 4: specs match tests |
+| `spec_test_reconciler` | sonnet/high | specs, test results | specs_vs_tests.md | Step 4: specs match tests |
 | `pipeline_completeness_agent` | opus/high | all reconciliation reports, manifests, BRD | pipeline_completeness_report.md | Step 5: full chain validation (capstone) |
 
 ### Decision Support
@@ -225,8 +225,8 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
 
 | Agent | Model/effort | Input | Output | Notes |
 |---|---|---|---|---|
-| `backend_audit_agent` | opus/medium | phase_context, specs | audit_report.md | Pre-implementation gap analysis |
-| `ui_audit_agent` | opus/medium | PHASE_PLAN, specs | UI audit report | Pre-implementation UI gap analysis |
+| `backend_audit_agent` | sonnet/medium | phase_context, specs | audit_report.md | Pre-implementation gap analysis |
+| `ui_audit_agent` | sonnet/medium | PHASE_PLAN, specs | UI audit report | Pre-implementation UI gap analysis |
 | `code_optimizer` | opus/medium | guidelines | optimization report | Dead code removal, perf optimization |
 | `ui_code_optimizer` | opus/medium | guidelines | UI optimization report | Bundle size, render performance |
 | `codebase_mapper` | opus/medium | guidelines, codebase | agent_state/codebase/*.md | Persistent codebase knowledge base |
@@ -235,10 +235,10 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
 
 | Agent | Model/effort | Input | Output | Notes |
 |---|---|---|---|---|
-| `documentation_agent` | opus/medium | guidelines, manifest | API docs, README, guides | Post-implementation docs |
-| `demo_documenter` | opus/medium | BRD, manifest | demo scripts | Stakeholder demo documentation |
-| `demo_executor` | opus/low | demo script, guidelines | demo environment | Seeds data, starts services |
-| `demo_validator` | opus/medium | demo script | validation report | Verifies demo works end-to-end |
+| `documentation_agent` | sonnet/medium | guidelines, manifest | API docs, README, guides | Post-implementation docs |
+| `demo_documenter` | sonnet/medium | BRD, manifest | demo scripts | Stakeholder demo documentation |
+| `demo_executor` | sonnet/low | demo script, guidelines | demo environment | Seeds data, starts services |
+| `demo_validator` | sonnet/medium | demo script | validation report | Verifies demo works end-to-end |
 
 ---
 

@@ -593,7 +593,7 @@ Four skill packs in `.claude/skills/core/` add intelligence to the pipeline:
 |----------|-----------|-----------------|
 | **Adaptive replanning** | `adaptive-replan.md` | Wave 5 — classifies failures (LOGIC/WIRING/CONTRACT/SCHEMA/UI/CONFIG/FLAKY), determines minimum re-test scope instead of re-running all tiers |
 | **Change-impact test selection** | `change-impact-analysis.md` | Wave 6 gate — analyzes `git diff` to run only affected tests for per-phase regression (full regression still at `/accept`) |
-| **Model and effort routing** | `model-routing.md` | All agents run on Claude Opus 5.5 at their frontmatter `effort`; Fable only for retries after a failure and cross-model gate verification. The phase complexity score feeds workflow depth and candidate selection |
+| **Model and effort routing** | `model-routing.md` | Each agent runs on the model and `effort` in its frontmatter: Opus by default, Sonnet for scripted work; Fable only for retries after a failure and cross-model gate verification. The phase complexity score feeds workflow depth and candidate selection |
 | **Structured lessons** | `structured-lessons.md` | Post-Gate — lessons indexed by category/tag with confidence levels, queryable by downstream agents |
 
 ### Implementation waves
@@ -1062,15 +1062,15 @@ Providing your own seed data gives you deterministic acceptance tests from day o
 
 ## Model cost profile
 
-Every agent runs on Claude Opus 5.5 (`model: opus`); depth and cost are tuned per agent with `effort` rather than by switching to a smaller model. One model family also keeps the whole pipeline in one prompt-cache namespace.
+Agents that decide, design, write product code or judge it run on Opus. 20 agents that follow a script, template or inventory run on Sonnet, at about half the cost for the same tokens. The list is in `.claude/skills/core/model-routing.md`; `effort` tunes depth per agent.
 
 Counts cover the 71 core agents and 10 generation templates (81 files).
 
 | Effort | Agents | Rationale |
 |------|--------|-----------|
-| **high** (29) | reviewers, verifiers, reconcilers, security and migration safety, implementation templates | Correctness-critical judgment and code generation |
-| **medium** (46) | spec, planning, design, documentation, research, test-writing agents | Structured writing and analysis |
-| **low** (4) | `test_runner`, `demo_executor`, `dependency_scanner`, `wireframe_generator` | Mechanical execution and result formatting |
+| **high** (30) | reviewers, verifiers, reconcilers, security and migration safety, implementation templates | Correctness-critical judgment and code generation |
+| **medium** (48) | spec, planning, design, documentation, research, test-writing agents | Structured writing and analysis |
+| **low** (3) | `demo_executor`, `dependency_scanner`, `wireframe_generator` | Mechanical execution and result formatting |
 
 Escalation: when an agent's first attempt fails on an external signal (tests, a blocking review finding, a gate miss), the orchestrator retries it with `model: fable`; Layer 3 gate verification also runs on `fable`. See `.claude/skills/core/model-routing.md`. To change an agent's depth, edit `effort:` in its frontmatter.
 

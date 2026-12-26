@@ -1,7 +1,7 @@
 ---
 name: agent_factory
 description: "Generates project-specific agents into .claude/agents/generated/ by filling the templates in ~/.claude/agents/templates/ from the confirmed IMPLEMENTATION_GUIDELINES tech stack. Use once in /init after the guidelines are confirmed, or when the stack changes."
-model: opus
+model: sonnet
 effort: medium
 disallowedTools: Skill
 category: setup
@@ -211,7 +211,7 @@ the role as "never completed".
 
 ## Step 2.5 — Inject Shared Blocks (agent-common contract) — MANDATORY
 
-Every generated agent - from a template or created beyond the templates (an extra domain agent inferred from the BRD) - uses `model: opus` with `effort: high` for implementation agents and `effort: medium` for test-writing agents. After writing the files, run `~/.claude/agents/_sync-contract.sh .claude/agents/generated/*.md`: it adds the reference-packs block (from each agent's `skill_packs:`) and the operating contract just above each agent's Definition of Done. The items below are what every generated agent must also contain.
+Every generated agent - from a template or created beyond the templates (an extra domain agent inferred from the BRD) - keeps the `model` and `effort` of its template, unchanged. An agent created without a template uses `model: opus` with `effort: high` when it writes product code, and `model: sonnet` with `effort: medium` when it writes tests. After writing the files, run `~/.claude/agents/_sync-contract.sh .claude/agents/generated/*.md`: it adds the reference-packs block (from each agent's `skill_packs:`) and the operating contract just above each agent's Definition of Done. The items below are what every generated agent must also contain.
 
 The templates carry these blocks already, but this step is the SAFETY NET: every generated agent — including any agent you create beyond the templates (e.g. an extra domain agent inferred from the BRD) — MUST end with the three shared blocks from `~/.claude/skills/core/agent-common.md`. Without them, generated agents silently PASS (Block 2), feed the memory system nothing (Block 3), and never satisfy the roster gate (execution.jsonl). After populating each agent, VERIFY (and add if absent):
 

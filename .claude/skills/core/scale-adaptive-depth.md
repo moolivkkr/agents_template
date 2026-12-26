@@ -119,7 +119,7 @@ scope the classifier missed.
 
 | Concern | Skill | Question answered |
 |---|---|---|
-| Which **model and effort** per agent | `model-routing.md` | Opus 5.5 at frontmatter effort; Fable for escalation |
+| Which **model and effort** per agent | `model-routing.md` | the model and effort in the agent's frontmatter; Fable for escalation |
 | Which **workflow depth** | this skill | skip / light / full / full+ADR |
 
 They compose: a PLATFORM class runs full depth with every agent at its frontmatter effort; a TRIVIAL

@@ -1,7 +1,7 @@
 ---
 name: ui_audit_agent
 description: "Audits the UI codebase at the start of a UI phase - gaps, broken components, wireframe drift, carried-forward issues. Use in /develop Step 1 alongside backend_audit_agent."
-model: opus
+model: sonnet
 effort: medium
 disallowedTools: Skill
 category: audit

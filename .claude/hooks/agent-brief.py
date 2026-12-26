@@ -8,7 +8,9 @@ phase. A starting agent isn't told its own prompt's brief by the event, so PreTo
 lists the ones prepared for that role in the last minutes; the agent takes the one that matches its task.
 Roles that need no brief are listed in sdlc-graph.py (BRIEF_PARTS, NO_BRIEF). Phase: run.json while a run is active, else
 the one the prompt names, else the newest without a passed gate (a later phase can already have specs). /accept covers every phase, so it gets none.
-Off: SDLC_BRIEF=0. Any problem: no brief, one line in agent_state/graph/briefs-errors.log, exit 0 (never blocks an agent)."""
+PreToolUse also removes a `model` other than fable from the start of a framework agent, so it runs on the model in its own file
+(model-routing.md; the main session overrode it in a measured build). Off: SDLC_MODEL_LOCK=0.
+Briefs off: SDLC_BRIEF=0. Any problem: no brief, one line in agent_state/graph/briefs-errors.log, exit 0 (never blocks an agent)."""
 import glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -66,6 +68,23 @@ def prepared(root, session, role, now):
     return list({x["line"]: x for x in out if last - x["ts"] < 180}.values())
 
 
+def own_model(root, ti, role):
+    """The start without its `model`, when it differs from the one the framework agent's own file sets; None = leave it."""
+    if os.environ.get("SDLC_MODEL_LOCK") == "0" or (ti.get("model") or "fable") == "fable" or not re.fullmatch(r"\w+", role):
+        return None
+    for d in (os.path.join(root, ".claude/agents"), os.path.expanduser("~/.claude/agents")):
+        for sub in ("generated", "", "core"):                # not rule_board: its commands take a model on purpose
+            try:
+                text = open(os.path.join(d, sub, role + ".md"), encoding="utf-8").read()
+            except OSError:
+                continue
+            m = re.search(r"^model: *(\w+)", text.split("\n---", 1)[0], re.M)
+            if "BEGIN operating-contract" not in text or not m or m.group(1) == ti["model"]:
+                return None                                 # not ours, or already right
+            return {k: v for k, v in ti.items() if k != "model"}
+    return None
+
+
 def main():
     root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     try:
@@ -73,6 +92,9 @@ def main():
         spawn = ev.get("hook_event_name") == "PreToolUse"
         ti = ev.get("tool_input") or {}
         role = ((ti.get("subagent_type") if spawn else ev.get("agent_type")) or "").split(":")[-1]
+        fixed = own_model(root, ti, role) if spawn else None
+        if fixed:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": fixed}}), flush=True)
         if os.environ.get("SDLC_BRIEF") == "0" or not re.fullmatch(r"\w+", role) or not os.path.exists(os.path.join(root, "docs/BRD.md")):
             return
         text = f"{ti.get('description', '')} {ti.get('prompt', '')}"

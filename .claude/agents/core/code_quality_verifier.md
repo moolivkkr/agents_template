@@ -1,7 +1,7 @@
 ---
 name: code_quality_verifier
 description: "Checks quality-gate items with file:line evidence - TODOs, stubs, secrets (gitleaks + fixed patterns), client token storage, SAST (semgrep, fixed command), dead imports, placeholders, debug statements - PASS/FAIL per item. Use in the /develop Wave 4 review, in parallel with the code and security reviewers."
-model: opus
+model: sonnet
 effort: high
 disallowedTools: Skill
 category: review
