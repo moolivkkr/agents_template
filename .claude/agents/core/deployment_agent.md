@@ -291,8 +291,8 @@ finds no `deploy/k8s/overlays/<env>/eks.env`, add the EKS layer on top of 3g. Sk
 bash ~/.claude/templates/k8s/app/instantiate.sh . "$APP" --eks   # never overwrites existing files
 ```
 
-You **write and validate** this layer. You never deploy it, run Terraform against a real account, or
-use AWS credentials: the guard denies all of that, and staging/prod are human or CI only.
+You **write and validate** this layer. You never run Terraform against a real account or handle AWS or EKS
+credentials. Staging is deployed through CI (`deploy.md`, "Targets `staging` and `prod`"); prod is human or CI only.
 
 Adapt:
 - **`deploy/k8s/components/eks/`**, for every stateless service you added to the base in 3g:
@@ -347,7 +347,7 @@ Adapt:
 | `--target=dev` | `scripts/k8s/deploy.sh dev` — build, push by digest, migrate, seed, rollout, smoke on `<app>-dev` (lab cluster) |
 | `--target=qa` | `scripts/k8s/deploy.sh qa` — promote dev's HEALTHY digests to `<app>-qa`, same checks + digest parity |
 | `--target=prod` (lab) | `<app>-prod` on the lab cluster, **human only**: `scripts/k8s/deploy.sh prod` promotes qa's HEALTHY digests with the admin kubeconfig and a typed `<app>-prod` confirmation. You make sure `overlays/prod` renders and print the steps; you never run them |
-| `--target=staging` | Amazon EKS, **human or CI only**: `promote-eks.sh staging` (qa digests → ECR) + `scripts/k8s/deploy.sh staging`. You author and validate the layer (3h) and print the steps; you never run them |
+| `--target=staging` | Amazon EKS **through CI**: run `promote-eks.sh staging` (qa digests → ECR), commit the overlay, start or wait for the `deploy-eks` workflow and report its result. If the AWS CLI isn't signed in, print the steps and stop |
 | `--target=prod` (EKS, `overlays/prod/eks.env`) | Amazon EKS, **human or CI only**, confirmed every time (typed `<app>-prod@<sha>` or the approved protected `prod` GitHub Environment); only digests staging ran HEALTHY |
 
 ### Execution Flow

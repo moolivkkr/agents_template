@@ -44,18 +44,19 @@ or waits for you. No single mechanism does this; each layer below catches what t
   (`/init`) is allowed.
 - **Tamper protection.** Writes to `~/.claude/settings*.json`, `~/.claude/hooks`, the guard policy
   and `~/.kube` are denied, as is adding `disableAllHooks`.
-- **Infra scripts act on dev/qa only.** Any `*.sh` run with a staging/prod argument (`prod`,
-  `shop-prod`, `--env=staging`) or a staging/prod `ENV`/`ENV_KIND`/`TARGET`/`NAMESPACE` variable is
+- **Infra scripts act on dev, qa and staging, never prod** (staging since 2026-12-26). Any `*.sh` run with a prod argument (`prod`,
+  `shop-prod`, `--env=prod`) or a prod `ENV`/`ENV_KIND`/`TARGET`/`NAMESPACE` variable is
   denied; the same script against dev or qa has no guard opinion.
 - **GitHub Actions for dev/qa is routine; the rest is not.** `gh run`, `gh pr`, read-only `gh api` and
-  `gh workflow run` for dev/qa pass. `gh workflow run` naming staging/prod is denied, as are
+  `gh workflow run` for dev, qa and staging pass. `gh workflow run` naming prod is denied, as are
   `gh auth token` and `--show-token`. Writing secrets or variables, repo settings, releases,
-  extensions, and `gh api` write calls are asks. Protect the staging/prod GitHub environments with
+  extensions, and `gh api` write calls are asks. Protect the prod GitHub environment with
   required reviewers: that, not the guard, is the boundary for `gh run rerun` of a prod deploy.
 - **dev and qa namespaces are the agent's, with full control** (owner decision 2026-10-12). In a
   namespace the policy marks writable (`*-dev`, `*-qa`), every `kubectl` and `helm` action runs without
   asking: deletes of any kind, bulk deletes (`--all`, `-l`, `-k`) and `helm uninstall` included. Prod,
-  staging and system namespaces are refused. Cluster-scoped kinds (namespaces, nodes, cluster RBAC, CRDs),
+  and system namespaces are refused. `*-staging` counts as `*-qa` (2026-12-26), but the lab's own access rules (RBAC)
+  still cover only dev and qa. Cluster-scoped kinds (namespaces, nodes, cluster RBAC, CRDs),
   `-A` and `drain`/`cordon` stay refused too, because one cluster holds prod.
 - **Build + checks in the lab VMs need no policy entry** (owner choice 2026-10-12). In `limactl shell
   <instance>`: `sudo buildctl …` (image builds, worker and cache diagnostics); non-root `test`, `ls`,
@@ -115,11 +116,10 @@ or waits for you. No single mechanism does this; each layer below catches what t
   - cloud CLIs other than `aws`; `aws` without a LocalStack endpoint, unless the policy has
     `aws.anywhere` or the command runs inside a listed project (see
     [AWS for your projects](#aws-for-your-projects)); AWS credential-printing calls everywhere;
-  - `docker -H` and `DOCKER_HOST` pointing at another machine, and Docker contexts whose name says prod or
-    staging. Other contexts you set up are fine;
+  - `docker -H` and `DOCKER_HOST` pointing at another machine, and Docker contexts whose name says prod. Other contexts you set up are fine;
   - deleting Lima VMs, or starting and stopping one whose name says prod;
   - `claude --dangerously-skip-permissions`;
-  - `/deploy` or `/rollback` to staging or prod.
+  - `/deploy` or `/rollback` to prod, `eks-bootstrap.sh`, and creating EKS cluster credentials for any environment.
 
 **Package installs stay allowed.** `npm install`, `pip install`, `go get` and friends need no prompt:
 that is a deliberate choice, since builds download dependencies all day. The defence against
@@ -132,7 +132,7 @@ allows (`npm ci --ignore-scripts`). See `.claude/skills/security/secure-coding.m
 `dependency_scanner` re-vets every dependency the phase added.
 
 The guard only ever returns *deny* or *ask*, never *allow*, so every other layer still applies. Its
-test table is `tests/sdlc-guard.test.sh` (651 cases, including 13 offline `vet-package.py` cases, 106
+test table is `tests/sdlc-guard.test.sh` (663 cases, including 13 offline `vet-package.py` cases, 106
 AWS cases and 15 default-mode passthrough cases).
 
 ## What still interrupts, and why (measured 2026-12-26)
@@ -153,7 +153,7 @@ On 60,000 distinct past commands (a sample of 402,000), the 2026-12-26 guard pro
 would have prompted for about 330. 31 of the 47 read a folder name from a file that no longer exists, so the replay
 can't say whether they would have prompted; 16 would. No command crashed it.
 
-Still blocked: production and staging, credentials, `sudo`, changes to the guardrails, namespace and VM deletion, force-pushing `main`.
+Still blocked: production, credentials, `sudo`, changes to the guardrails, namespace and VM deletion, force-pushing `main`.
 
 ## AWS for your projects
 
@@ -194,7 +194,7 @@ allow), so the auto-mode classifier knows EC2, S3 and security-group work there 
 **Why `ask_services` defaults to those six.** IAM, Organizations, account settings and Identity Center
 (`sso-admin`, `identitystore`) change who can do what across the whole account, not just the
 project's own resources, and an IAM key or role an agent makes outlives the session. `eks` is on the
-list because the framework's staging and prod clusters run on EKS, and those are human or CI only. To
+list because the framework's staging and prod clusters run on EKS, and changing a cluster itself is the owner's call. To
 allow everything, set `--aws-ask-services none`. The credential and kube-credential denies above still
 apply.
 
@@ -319,7 +319,7 @@ sudo install -m 644 -o root -g wheel .claude/guard/managed-settings.json "/Libra
 # 5. Verify, then start a NEW Claude Code session (hooks load at session start)
 claude doctor
 claude auto-mode config          # your environment/allow/hard_deny entries appear merged with $defaults
-bash tests/sdlc-guard.test.sh     # 651/651
+bash tests/sdlc-guard.test.sh     # 663/663
 ```
 
 **Why steps 3 and 4 are yours.** Claude Code's auto mode refuses to let an agent rewrite its own
@@ -335,7 +335,7 @@ human). After that, agents deploy with `/deploy --target=dev|qa` and need no pro
 ## When something is blocked
 
 - **The reason names the rule**, for example
-  `sdlc-guard: namespace 'shop-staging' is not writable by agents (allowed: *-dev|*-qa; …)`. Agents
+  `sdlc-guard: namespace 'shop-prod' is not writable by agents (allowed: *-dev|*-qa|*-staging; …)`. Agents
   see the same text and adjust. A blocked script shows `sdlc-guard (exec-time): blocked: …` and
   exits 126.
 - **Change the policy by regenerating it, never by editing it:**

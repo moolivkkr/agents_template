@@ -181,7 +181,7 @@ and what it is used for. It is informational and never fails the install. A tool
 | `/startup:stitch import` | the Google Stitch MCP server connected as `stitch`, `node`, and Playwright resolvable from the project or `$STITCH_PLAYWRIGHT_DIR`, plus system Chrome or Playwright's Chromium ([Stitch guide §1](docs/STITCH_DESIGN_GUIDE.md#1-prerequisites-and-consent)) |
 | `/startup:deploy --target=local` | Docker with Compose |
 | `--target=dev\|qa` (lab cluster) | `kubectl`, `crane`, `docker`; a human creates the cluster with `limactl` ([deployment guide](docs/DEPLOYMENT_GUIDE.md)) |
-| Staging/prod on EKS (human or CI) | `terraform` ≥ 1.11 or `tofu`, `aws`, `kubectl`, `crane`, `helm` |
+| Staging (agents through CI) and prod (human or CI) on EKS | `terraform` ≥ 1.11 or `tofu`, `aws`, `kubectl`, `crane`, `helm` |
 | Framework tests (contributors) | `python3` with PyYAML, `jq`; see [Framework tests](#framework-tests) |
 
 **Existing projects** (created before this install, or with older hooks) are brought up to date with:
@@ -273,7 +273,7 @@ The agents work with whatever you have. If something is missing, they'll ask.
 | `/startup:review` | Standalone code review: spec compliance → style + architecture + security (parallel) |
 | `/startup:board-review` | Board review of a group of agents (`coding-testing`, `debate`, `requirements`, `reconcile`, `planning`, `review`, `ops`, `all`, or a glob): seven hats in parallel, verifiers on Fable try to refute every serious finding blind to its severity, `board-review.py` checks citations and derives scores; `--compare` shows score movement between runs |
 | `/startup:optimize` | Standalone code optimization with before/after comparison — dead code, code reduction, performance |
-| `/startup:deploy` | Builds, migrates, deploys and health-checks: `local` (Compose), `dev`/`qa` (lab Kubernetes cluster, agents run it unattended, qa promoted by digest), `staging`/`prod` (Amazon EKS: prints the human/CI steps and stops). See [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) |
+| `/startup:deploy` | Builds, migrates, deploys and health-checks: `local` (Compose), `dev`/`qa` (lab Kubernetes cluster, agents run it unattended, qa promoted by digest), `staging` (Amazon EKS, through CI), `prod` (prints the human/CI steps and stops). See [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) |
 | `/startup:status` | Shows phase progress, BRD coverage, open issues, and next recommended action |
 | `/startup:pause` | **NEW** Saves session state (phase, step, completed items, blockers, decisions) for later resumption. Supports named threads |
 | `/startup:resume` | **NEW** Restores paused session state and routes to the appropriate command to continue. Use `--list` to see all paused sessions |
@@ -461,7 +461,7 @@ The agents work with whatever you have. If something is missing, they'll ask.
 **`/startup:deploy`**
 ```
 --target=T        local (default) | ha-local | dev | qa | staging | prod
-                  dev/qa: lab cluster (scripts/k8s/deploy.sh); staging/prod: Amazon EKS, human or CI only
+                  dev/qa: lab cluster (scripts/k8s/deploy.sh); staging: Amazon EKS, agents through CI; prod: human or CI only
 --phase=N         dev/qa: also write the phase gate's deploy_<env> evidence
 --failover_test   ha-local only: run the failover suite
 --dry_run         Show plan without deploying
@@ -494,7 +494,7 @@ The agents work with whatever you have. If something is missing, they'll ask.
 
 **`/startup:rollback`**
 ```
---target=T        local | dev | qa | staging | prod (required; staging/prod: human or CI only)
+--target=T        local | dev | qa | staging | prod (required; staging: through CI; prod: human or CI only)
 --confirm         Required for production rollback
 --reverse_schema  local only: offer the DOWN migrations newer than the rolled-back build, run only after you confirm
 ```
@@ -920,7 +920,7 @@ All Wave 4 reviewers run as separate named agents in parallel; the ones after `s
 
 | Agent | Role | Invoked by |
 |-------|------|-----------|
-| `deployment_agent` | Builds and deploys locally and to the lab dev/qa namespaces; instantiates the k8s layer, and for EKS writes and validates the layer offline (never deploys staging/prod) | `/deploy` |
+| `deployment_agent` | Builds and deploys locally and to the lab dev/qa namespaces; instantiates the k8s layer, and for EKS writes and validates the layer offline, deploys staging through CI (never prod) | `/deploy` |
 | `ci_cd_agent` | Creates CI/CD pipeline config (GitHub Actions, etc.) | `/deploy` first time |
 | `observability_agent` | Validates logging, metrics, tracing setup | `/deploy` staging/prod first time |
 | `documentation_agent` | Updates API docs and README after implementation | `/develop` Step 6b (non-blocking) |
@@ -1847,7 +1847,7 @@ Pipeline (39 command files in total, including aliases; the 8 rule board command
 /startup:develop      Builds a phase end-to-end with parallel review + acceptance.
 /startup:autonomous   Full pipeline: init → map → discuss → plan → design → develop → accept.
 /startup:accept       Full-product validation after all phases complete.
-/startup:deploy       Deploy: local, dev/qa (lab k8s), staging/prod (EKS, human or CI).
+/startup:deploy       Deploy: local, dev/qa (lab k8s), staging (EKS, through CI), prod (EKS, human or CI).
 
 Design & Demo:
 /startup:stitch       Google Stitch (init/import/adopt/request/sync-back/generate/variants/edit/theme/sync/status).

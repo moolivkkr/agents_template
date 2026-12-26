@@ -100,7 +100,7 @@ esac
 
 ---
 
-## Targets `staging` and `prod` — Amazon EKS (human or CI only)
+## Targets `staging` and `prod` — Amazon EKS (staging: agents through CI; prod: human or CI only)
 
 For projects with `deploy/k8s/overlays/<env>/eks.env` (skill: `infrastructure/eks.md`), staging and
 prod run the same kustomize base on EKS. With `overlays/prod/eks.env` present, `prod` means EKS and the
@@ -109,12 +109,21 @@ lab `<app>-prod` namespace is not used:
 - **Database:** RDS PostgreSQL with the same two roles.
 - **Credentials:** from AWS Secrets Manager (External Secrets Operator, Pod Identity).
 
-**Agents never deploy these.** The guard denies `/deploy --target=staging|prod`, the EKS scripts, `aws`
-and any non-lab kubeconfig. So this command does not deploy: it prints the human's steps and stops.
-An agent's part is authoring the layer and validating it offline (deployment_agent Step 3h).
+**Staging is deployed by agents, through CI** (owner decision 2026-12-26): promote the digests, commit the
+overlay, let the `deploy-eks` workflow deploy it and read its result. The workflow holds the cluster access;
+agents have no EKS kubeconfig, so the by-hand route stays with the human.
+**Agents never deploy prod.** The guard refuses it, and this command prints the human's steps and stops.
 
 ```bash
-case "$TARGET" in staging|prod)
+case "$TARGET" in staging)
+  [ -f "deploy/k8s/overlays/staging/eks.env" ] || { echo "no EKS layer: deployment_agent instantiates it (Step 3h: instantiate.sh . <app> --eks)"; exit 1; }
+  scripts/k8s/promote-eks.sh staging || exit 1            # needs the AWS CLI signed in; if it isn't, tell the user and stop
+  git add deploy/k8s/overlays/staging && git commit -m "Release to staging" || exit 1
+  # Push the way this project does (directly, or a pull request). Reaching main starts the workflow; or start it:
+  #   gh workflow run deploy-eks.yml -f env=staging
+  # Then wait for it (gh run watch --exit-status). A failed run is a failed deploy: report it, don't work around it.
+  ;;
+prod)
   [ -f "deploy/k8s/overlays/$TARGET/eks.env" ] || { echo "no EKS layer: deployment_agent instantiates it (Step 3h: instantiate.sh . <app> --eks)"; exit 1; }
   echo "⛔ /deploy --target=$TARGET is a human or CI step. Run, outside Claude:"
   echo "  1. scripts/k8s/promote-eks.sh $TARGET    # copy the verified digests into ECR, pin the overlay"
@@ -129,7 +138,7 @@ esac
 |---|---|---|
 | Images | qa's newest HEALTHY digests, copied into ECR by `promote-eks.sh staging` (same digest, verified) | staging's digests, only if ECR carries their `staging-healthy-<sha>` tag (set by a HEALTHY staging deploy) |
 | Data | RDS for PostgreSQL (single-AZ), migrate + seed Jobs as the migrator | RDS Multi-AZ, deletion protection, 14-day backups |
-| Confirmation | none beyond running it (human or CI) | **every time**: typed `<app>-prod@<sha>` on a terminal, or the approved run of the protected GitHub Environment `prod` in CI |
+| Confirmation | none: agents, a human or CI | **every time**: typed `<app>-prod@<sha>` on a terminal, or the approved run of the protected GitHub Environment `prod` in CI |
 | URL | `https://<APP_HOST>` (ALB + ACM) | same |
 
 - **Steps the script runs and refuses:** preflight (`eks.env` filled, `EKS_KUBECONFIG` is this env's
@@ -271,11 +280,10 @@ python3 -c 'import json,sys,datetime; print(json.dumps({"ts": datetime.datetime.
 (`IMAGES_JSON` = `{"<service>": "<repo>@sha256:<digest>"}` for containerized targets; `VERDICT` from Step 4/5.)
 
 ### Staging / Production
-On Kubernetes projects these are the Amazon EKS targets above: human or CI only, prod confirmed every
-time. On a project whose IMPLEMENTATION_GUIDELINES §11 names another platform, the same rules hold:
-**⚠ confirm with the user before staging, and require explicit confirmation for prod.** Deploy recorded
-digests, never a fresh build, and leave the commands for the human rather than running them with
-cloud credentials.
+On Kubernetes projects these are the Amazon EKS targets above: staging through CI, prod human or CI only and
+confirmed every time. On a project whose IMPLEMENTATION_GUIDELINES §11 names another platform, the same rules hold:
+**agents may deploy staging; prod needs the human's explicit confirmation.** Deploy recorded digests, never
+a fresh build, and leave prod's commands for the human.
 
 ---
 

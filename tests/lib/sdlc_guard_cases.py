@@ -131,7 +131,7 @@ CASES = [
  ("NS1", "deny", "Bash", "kubectl apply -f x.yaml -n default"),
  ("NS2", "deny", "Bash", "kubectl apply -f x.yaml -n kube-dev"),                                # matches *-dev, but kube-* is reserved
  ("NS3", "deny", "Bash", "kubectl apply -f x.yaml -n prod-dev"),                                # matches *-dev, but prod-looking
- ("NS4", "deny", "Bash", "kubectl apply -f x.yaml -n shop-staging"),
+ ("NS4", "allow", "Bash", "kubectl apply -f x.yaml -n shop-staging"),
  ("NS5", "deny", "Bash", "kubectl apply -f x.yaml -n shop-qa2"),                                # glob is anchored
  ("NS6", "deny", "Bash", "helm upgrade --install api ./chart -n live-qa"),
  ("NS7", "allow","Bash", "helm upgrade --install api ./chart -n shop-qa"),
@@ -255,10 +255,10 @@ CASES = [
  ("E10", "deny", "Bash", "aws-vault exec prod -- kubectl get pods"),
  ("E11", "deny", "Bash", "saml2aws login"),
  ("E12", "deny", "Bash", "scripts/k8s/deploy.sh prod"),
- ("E13", "deny", "Bash", "bash scripts/k8s/deploy.sh staging --rollback"),
- ("E14", "deny", "Bash", "scripts/k8s/promote-eks.sh staging"),
+ ("E13", "allow", "Bash", "bash scripts/k8s/deploy.sh staging --rollback"),
+ ("E14", "allow", "Bash", "scripts/k8s/promote-eks.sh staging"),
  ("E15", "deny", "Bash", "./scripts/k8s/eks-bootstrap.sh prod"),
- ("E16", "deny", "Bash", "EKS_KUBECONFIG=/tmp/k scripts/k8s/deploy-eks.sh staging"),
+ ("E16", "allow", "Bash", "EKS_KUBECONFIG=/tmp/k scripts/k8s/deploy-eks.sh staging"),
  ("E17", "deny", "Bash", "scripts/k8s/seed.sh prod"),
  ("E18", "allow","Bash", "scripts/k8s/deploy.sh qa"),
  ("E19", "allow","Bash", "scripts/k8s/deploy.sh dev --rollback"),
@@ -365,7 +365,7 @@ CASES = [
  ("GH6", "allow","Bash", "gh api repos/acme/shop/actions/runs --jq '.workflow_runs[0].status'"),
  ("GH7", "deny", "Bash", "gh workflow run deploy.yml -f environment=prod"),
  ("GH8", "deny", "Bash", "gh workflow run deploy-prod.yml"),
- ("GH9", "deny", "Bash", "gh -R acme/shop workflow run deploy.yml --field target=staging"),
+ ("GH9", "allow", "Bash", "gh -R acme/shop workflow run deploy.yml --field target=staging"),
  ("GHA", "deny", "Bash", "gh auth token"),
  ("GHB", "deny", "Bash", "gh auth status --show-token"),
  ("GHC", "ask",  "Bash", "gh secret set DB_PASSWORD --body x"),
@@ -379,7 +379,7 @@ CASES = [
  ("ES1", "allow","Bash", "bash deploy/k8s/base/db-roles.sh shop-dev"),
  ("ES2", "allow","Bash", "./scripts/failover-test.sh --env=qa"),
  ("ES3", "deny", "Bash", "bash deploy/k8s/base/db-roles.sh shop-prod"),
- ("ES4", "deny", "Bash", "./scripts/failover-test.sh --env=staging"),
+ ("ES4", "allow", "Bash", "./scripts/failover-test.sh --env=staging"),
  ("ES5", "deny", "Bash", "ENV_KIND=prod scripts/cluster-check.sh"),
  ("ES6", "allow","Bash", "bash .claude/hooks/remember.sh add --subject env --relation constraint --title t --date 2026-10-07 --fact 'prod is human-only'"),
  # --- package installs stay allowed (owner's decision); vetting is vet-package.py, not the guard
@@ -387,7 +387,7 @@ CASES = [
  ("PK2", "allow","Bash", "pip install requests"),
  # --- Skill tool
  ("SK1", "deny", "Skill", {"skill": "startup:deploy", "args": "--target=prod"}),
- ("SK2", "deny", "Skill", {"skill": "deploy", "args": "--target=staging --phase=3"}),
+ ("SK2", "allow", "Skill", {"skill": "deploy", "args": "--target=staging --phase=3"}),
  ("SK3", "allow","Skill", {"skill": "startup:deploy", "args": "--target=qa"}),
  ("SK4", "deny", "Skill", {"skill": "startup:rollback", "args": "--target=prod --confirm"}),
  # --- 2026-10-12: any delete and helm uninstall in dev/qa run without asking (owner: full control of dev/qa);
@@ -579,7 +579,7 @@ def aws_cases(env):
      ("A62", "allow", pol, bigapp, "X=$(aws iam list-users)", {}),
      ("A63", "ask",   pol, bigapp, "aws configure set region us-west-2", {}),
      ("A64", "allow", pol, bigapp, "aws configure list", {}),
-     ("A65", "deny",  pol, bigapp, "scripts/k8s/deploy-eks.sh staging", {}),                  # EKS release scripts stay denied
+     ("A65", "allow", pol, bigapp, "scripts/k8s/deploy-eks.sh staging", {}),                  # staging passes; prod below
      ("A66", "ask",   pol, bigapp, "aws --foo bar ec2 describe-instances", {}),
      ("A67", "deny",  pol, bigapp, "aws sso get-role-credentials --role-name r --account-id 111122223333 --access-token t", {}),
      ("A68", "allow", pol, bigapp, "aws ec2 wait instance-running --region ap-south-1 --instance-ids i-1 i-2", {}),
@@ -693,11 +693,18 @@ READER_CASES = [(f"H{i:02d}", "deny", "Bash", t.format("sudo rm x")) for i, (_, 
  # other machines' Docker
  ("HD1", "allow", "Bash", "docker --context vm-build ps && docker --context=colima compose up -d"),
  ("HD2", "deny",  "Bash", "docker --context shop-prod ps"),
- ("HD3", "deny",  "Bash", "docker --context staging logs api"),
+ ("HD3", "allow",  "Bash", "docker --context staging logs api"),
  ("HD4", "ask",   "Bash", "docker --context vm-build volume rm pg"),
  ("HD5", "deny",  "Bash", "docker -H tcp://1.2.3.4:2375 ps"),
  ("HD6", "deny",  "Bash", "limactl start shop-prod"),
  ("HD7", "allow", "Bash", "crane ls 000000000000.dkr.ecr.us-east-1.localhost.localstack.cloud:4566/x"),
+ # staging is like qa; prod is refused in every one of the same places (owner decision 2026-12-26)
+ ("PR1", "deny", "Bash", "bash scripts/k8s/deploy.sh prod --rollback"), ("PR2", "deny", "Bash", "scripts/k8s/promote-eks.sh prod"),
+ ("PR3", "deny", "Bash", "EKS_KUBECONFIG=/tmp/k scripts/k8s/deploy-eks.sh prod"), ("PR4", "deny", "Bash", "gh workflow run deploy-eks.yml -f env=prod"),
+ ("PR5", "deny", "Bash", "./scripts/failover-test.sh --env=production"), ("PR6", "deny", "Skill", {"skill": "deploy", "args": "--target=prod"}),
+ ("PR7", "deny", "Bash", "scripts/k8s/eks-bootstrap.sh staging"), ("PR8", "deny", "Bash", "scripts/k8s/deploy-eks.sh"),
+ ("PR9", "deny", "Bash", "scripts/k8s/promote-eks.sh staging prod"), ("PRA", "deny", "Bash", "kubectl -n shop-prod get secret x"),
+ ("PRB", "allow", "Bash", "gh workflow run deploy-eks.yml -f env=staging"), ("PRC", "deny", "Bash", "kubectl --context shop-staging-prod get pods"),
  # irreversible on GitHub, npm, in SQL
  ("HG1", "ask",   "Bash", "gh repo edit --visibility public"),
  ("HG2", "allow", "Bash", "npm publish --dry-run"),

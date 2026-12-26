@@ -134,8 +134,8 @@ docker compose up -d --no-deps <app services>                 # the datastore ke
 Remove the temporary worktree afterwards (`git worktree remove "$WT"`).
 
 ### Staging / Production
-**Amazon EKS projects** (`deploy/k8s/overlays/<env>/eks.env`, skill `infrastructure/eks.md`) are
-human or CI only, like `/deploy`. The guard refuses agents. Print the steps and stop:
+**Amazon EKS projects** (`deploy/k8s/overlays/<env>/eks.env`, skill `infrastructure/eks.md`) work
+like `/deploy`: agents roll staging back through CI, prod is human or CI only (print the steps and stop):
 - **CI:** revert the promotion commit (the one that changed `deploy/k8s/overlays/<env>/`). The
   deploy-eks workflow redeploys the previous digests. For prod, a reviewer approves the run in the
   protected `prod` environment.

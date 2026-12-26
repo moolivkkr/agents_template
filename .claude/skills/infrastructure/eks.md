@@ -27,7 +27,7 @@ with `instantiate.sh <project> <app> --eks`.
 ```text
 dev (lab)  --build-->  localhost:5001/<app>/api@sha256:D     deploy.sh dev     (agent)
 qa  (lab)  --promote-> same digest D                          deploy.sh qa      (agent)
-staging    --promote-eks.sh staging: crane copy to ECR, still D (human, dev Mac) -> commit -> CI deploys
+staging    --promote-eks.sh staging: crane copy to ECR, still D (agent or human, dev Mac) -> commit -> CI deploys
            deploy-eks.sh: HEALTHY -> ECR tag staging-healthy-<sha> on D
 prod       --promote-eks.sh prod: only digests with staging-healthy-<sha>       -> commit -> CI deploys
            (GitHub Environment "prod": a required reviewer approves the run = the confirmation)
@@ -49,7 +49,7 @@ prod       --promote-eks.sh prod: only digests with staging-healthy-<sha>       
 | Infrastructure | human (or a CI job with an admin role) | `terraform -chdir=infra/terraform/envs/<env> plan -out=tf.plan` then `apply tf.plan` |
 | Coordinates into git | human / CI | `scripts/k8s/eks-outputs.sh <env>`, which writes `overlays/<env>/eks.env` (commit it) |
 | Cluster bootstrap (once per cluster) | human, cluster-admin | `EKS_KUBECONFIG=… scripts/k8s/eks-bootstrap.sh <env>` |
-| Promote | human on the dev Mac (staging needs the lab registry), CI or human for prod | `scripts/k8s/promote-eks.sh <env>`, then commit |
+| Promote | agent or human on the dev Mac for staging (it needs the lab registry), CI or human for prod | `scripts/k8s/promote-eks.sh <env>`, then commit |
 | Deploy | CI (`.github/workflows/deploy-eks.yml`) or human | `EKS_KUBECONFIG=… scripts/k8s/deploy.sh <env>` |
 | Roll back | CI: revert the promotion commit. Human: `deploy.sh <env> --rollback` | prod asks again |
 

@@ -21,11 +21,11 @@ sources of truth are:
 | `dev` | lab k3s cluster, namespace `<app>-dev` | agent (unattended) | built from the working tree, pushed to `localhost:5001` by digest | own Postgres StatefulSet | `http://<app>-dev.localhost:18080` |
 | `qa` | lab cluster, namespace `<app>-qa` | agent (unattended) | **promoted**: the newest HEALTHY dev digests, never rebuilt | own Postgres, separate from dev | `http://<app>-qa.localhost:18080` |
 | `prod` (lab, the default) | lab cluster, namespace `<app>-prod` | **human only**, typed `<app>-prod` confirmation; agents read-only | **promoted**: the newest HEALTHY qa digests, never rebuilt | own Postgres, never reset | `http://<app>-prod.localhost:18080` |
-| `staging` | Amazon EKS (Auto Mode), one cluster per env | **human or CI only** | qa's digests copied into ECR (same digest) | RDS for PostgreSQL, single-AZ | `https://<APP_HOST>` (ALB + ACM) |
+| `staging` | Amazon EKS (Auto Mode), one cluster per env | agents through CI, a human, or CI | qa's digests copied into ECR (same digest) | RDS for PostgreSQL, single-AZ | `https://<APP_HOST>` (ALB + ACM) |
 | `prod` (EKS, when `overlays/prod/eks.env` exists) | Amazon EKS, its own cluster/VPC/database | **human or CI only**, confirmed every time | only digests ECR tagged `staging-healthy-<sha>` | RDS Multi-AZ, deletion protection | `https://<APP_HOST>` |
 
 `/startup:deploy --target=<target>` (default `local`). For `dev`/`qa` it runs `scripts/k8s/deploy.sh <env>`. For
-`prod` and `staging` it does not deploy: it prints the human steps and stops (`deploy.md`, "Lab `prod`" and
+`prod` it does not deploy: it prints the human steps and stops. `staging` goes through CI (`deploy.md`, "Lab `prod`" and
 "Targets `staging` and `prod`").
 
 **Which prod?** `prod` is the lab namespace `<app>-prod` unless `deploy/k8s/overlays/prod/eks.env` exists, in
@@ -55,7 +55,7 @@ qa       deploy.sh qa        same digest D, never rebuilt; pods' imageIDs must e
 prod     deploy.sh prod      lab prod: same digest D from the newest HEALTHY qa deploy;           (human, admin kubeconfig,
                              pods' imageIDs must equal D                                           typed <app>-prod)
 ── or, with overlays/prod/eks.env, EKS: ──
-staging  promote-eks.sh staging   crane copy D into ECR (digest unchanged, checked)              (human, on the dev Mac:
+staging  promote-eks.sh staging   crane copy D into ECR (digest unchanged, checked)              (agent or human, on the dev Mac:
                                   → commit overlays/staging/ → CI deploys                         it needs the lab registry)
          deploy-eks.sh: HEALTHY → ECR tag staging-healthy-<sha> on D
 prod     promote-eks.sh prod      only digests carrying staging-healthy-<sha>                    (human or CI)

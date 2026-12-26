@@ -22,7 +22,7 @@ INPUT="$(cat)"
 PY="$(command -v python3 || echo /usr/bin/python3)"
 
 if [ ! -x "$PY" ]; then
-  if printf '%s' "$INPUT" | grep -Eq '(kubectl|helm|limactl|kubecolor|aws |gcloud|az |terraform|crane|-eks\.sh|eks-bootstrap|--target=(prod|staging))'; then
+  if printf '%s' "$INPUT" | grep -Eq '(kubectl|helm|limactl|kubecolor|aws |gcloud|az |terraform|crane|-eks\.sh|eks-bootstrap|--target=prod)'; then
     echo "sdlc-guard: python3 unavailable; refusing cluster/cloud command (fail-closed)" >&2; exit 2
   fi
   exit 0
@@ -583,10 +583,12 @@ def ns_writable(ns, want):
     """Namespaces agents may mutate: exact names or globs from the policy (e.g. "*-dev", "*-qa")."""
     if not ns or ns in RESERVED_NS or ns.startswith("kube-") or PROD_RE.search(ns):
         return False
-    return any(fnmatch.fnmatchcase(ns, p) for p in want.get("mutate_namespaces", []))
+    pats = want.get("mutate_namespaces", [])
+    if "*-qa" in pats and fnmatch.fnmatchcase(ns, "*-staging"): return True      # staging counts as qa (owner decision 2026-12-26)
+    return any(fnmatch.fnmatchcase(ns, p) for p in pats)
 
 def ns_hint(want):
-    return "|".join(want.get("mutate_namespaces", [])) or "<none configured>"
+    return "|".join(want.get("mutate_namespaces", []) + (["*-staging"] if "*-qa" in want.get("mutate_namespaces", []) else [])) or "<none configured>"
 
 KUBE_READ = {"get", "describe", "logs", "top", "explain", "api-resources", "api-versions", "version", "cluster-info",
              "diff", "kustomize", "wait", "events", "completion", "plugin", "options", "help", "auth"}
@@ -634,7 +636,7 @@ def check_kubectl(argv, env):
     for f in flags.get("-f", []) + flags.get("--filename", []):
         if re.match(r"^https?://", str(f)): ask("applying a manifest fetched from the network")
     # Inside a writable namespace (<app>-dev/<app>-qa) every mutation is the agent's call, deletes of any kind
-    # and bulk deletes included (owner decision 2026-10-12: full control of dev and qa). Prod, staging and
+    # and bulk deletes included (owner decision 2026-10-12: full control of dev and qa; staging since 2026-12-26). Prod and
     # system namespaces are refused above; cluster-scoped kinds and -A stay refused (one cluster holds prod).
 
 HELM_READ = {"list", "ls", "status", "get", "history", "hist", "show", "inspect", "template", "lint", "search",
@@ -744,11 +746,11 @@ def check_limactl(argv, env):
 
 # ---------------------------------------------------------------- other tools
 def docker_context(name):
-    """A context the owner set up (another VM or machine): fine to use, unless its name says prod/staging.
+    """A context the owner set up (another VM or machine): fine to use, unless its name says prod.
     Returns the name when it isn't this Mac's own daemon."""
     if name in ("default", "desktop-linux", ""): return None
-    if PROD_RE.search(name) or re.search(r"(^|[^a-z])staging([^a-z]|$)", name, re.I):
-        deny(f"docker --context {name}: production and staging hosts are human-only")
+    if PROD_RE.search(name):
+        deny(f"docker --context {name}: production hosts are human-only")
     return name
 DOCKER_WIPES = (["volume", "rm"], ["volume", "prune"], ["system", "prune"])
 def check_docker(argv, env):
@@ -1192,38 +1194,38 @@ def check_crane(argv, env):
         if is_local_host(h): continue
         ask(f"crane against {host} leaves this machine (a remote registry push/copy/tag is a release step for a human or CI)")
 
-# Release scripts for the EKS environments (staging, prod): human or CI only, like /deploy --target=staging|prod.
+# Release scripts for the EKS environments: agents run them for staging (owner decision 2026-12-26); prod is human or CI only,
+# and so is eks-bootstrap.sh (cluster RBAC), or a call that names no environment.
 # Their kubectl/aws/crane calls would be refused one by one anyway (EKS is not the pinned kubeconfig, aws
 # is not LocalStack); this says why up front.
 EKS_SCRIPTS = re.compile(r"(^|/)(deploy-eks|promote-eks|eks-bootstrap|eks-outputs)\.sh$")
 ENV_SCRIPTS = {"deploy.sh", "seed.sh", "env-reset.sh", "smoke.sh"}
-# Any other project script may change dev/qa infra; one handed a staging/prod environment is not.
+# Any other project script may change dev/qa infra; one handed a prod environment is not.
 # A bare `live` is a test mode or build tag, not an environment; `--env=live` is one.
-# Matches a whole argument (`prod`, `shop-prod`, `--env=staging`), so prose like `--fact "prod is ..."` passes.
-ENV_ARG = re.compile(r"^(?:--?[a-z_-]*(?:env|target|environment|namespace|ns|stage)=)?(?:[a-z0-9_]+-)?(?:prod|production|prd|staging)$|^--?[a-z_-]*(?:env|target|environment|namespace|ns|stage)=(?:[a-z0-9_]+-)?live$", re.I)
+# Matches a whole argument (`prod`, `shop-prod`, `--env=prod`), so prose like `--fact "prod is ..."` passes.
+ENV_ARG = re.compile(r"^(?:--?[a-z_-]*(?:env|target|environment|namespace|ns|stage)=)?(?:[a-z0-9_]+-)?(?:prod|production|prd)$|^--?[a-z_-]*(?:env|target|environment|namespace|ns|stage)=(?:[a-z0-9_]+-)?live$", re.I)
 ENV_VARS = {"ENV", "ENV_KIND", "TARGET", "TARGET_ENV", "DEPLOY_ENV", "ENVIRONMENT", "STAGE", "NAMESPACE", "NS", "APP_ENV"}
 def check_release_scripts(argv, env):
     a = argv
     if os.path.basename(a[0]) in ("bash", "sh", "zsh", "dash") and len(a) > 1 and not a[1].startswith("-"):
         a = a[1:]
-    if EKS_SCRIPTS.search(a[0]):
-        deny(f"{os.path.basename(a[0])} acts on the EKS staging/prod environments: a human (or the CI deploy workflow) runs it, never an agent")
-    if os.path.basename(a[0]) in ENV_SCRIPTS and any(PROD_RE.search(x) or x == "staging" for x in a[1:]):
-        deny(f"{os.path.basename(a[0])} {' '.join(a[1:])}: staging/prod deploys are human-only (agents deploy dev and qa)")
+    if EKS_SCRIPTS.search(a[0]) and (a[0].endswith("eks-bootstrap.sh") or "staging" not in a[1:] or any(PROD_RE.search(x) for x in a[1:])):
+        deny(f"{os.path.basename(a[0])} acts on an EKS environment other than staging, or sets up its cluster access: a human (or the CI deploy workflow) runs it, never an agent")
+    if os.path.basename(a[0]) in ENV_SCRIPTS and any(PROD_RE.search(x) for x in a[1:]):
+        deny(f"{os.path.basename(a[0])} {' '.join(a[1:])}: prod deploys are human-only (agents deploy dev, qa and staging)")
     if a[0].endswith(".sh"):
         hit = [x for x in a[1:] if ENV_ARG.match(x)] + [f"{k}={v}" for k, v in env.items() if k in ENV_VARS and ENV_ARG.match(str(v))]
         if hit:
-            deny(f"{os.path.basename(a[0])} with {hit[0]}: scripts act on dev/qa only; staging/prod changes are human-only")
+            deny(f"{os.path.basename(a[0])} with {hit[0]}: scripts act on dev, qa and staging only; prod changes are human-only")
 
 # gh: GitHub Actions and PRs for dev/qa are routine; anything that mints/prints credentials, writes repo
-# secrets/settings, publishes, or dispatches a staging/prod workflow is not. GitHub environment protection
-# rules (required reviewers on staging/prod) are the real boundary; this catches the agent's own attempt.
+# secrets/settings, publishes, or dispatches a prod workflow is not. GitHub environment protection
+# rules (required reviewers on prod) are the real boundary; this catches the agent's own attempt.
 GH_ASK = {"secret": {"set", "delete", "remove"}, "variable": {"set", "delete", "remove"},
           "repo": {"delete", "archive", "unarchive", "rename", "edit", "create", "fork", "deploy-key"},
           "release": {"create", "delete", "upload", "edit"}, "extension": {"install", "upgrade", "exec"},
           "ssh-key": {"add", "delete"}, "gpg-key": {"add", "delete"}, "ruleset": {"create", "delete"},
           "auth": {"login", "logout", "refresh", "setup-git", "switch"}}
-GH_ENV_RE = re.compile(r"(^|[^a-z])(staging)([^a-z]|$)", re.I)
 def check_gh(argv, env):
     if os.path.basename(argv[0]) != "gh": return
     args = argv[1:]
@@ -1239,8 +1241,8 @@ def check_gh(argv, env):
     if grp == "workflow" and sub == "run":
         for x in args[2:]:
             v = x.split("=", 1)[-1]
-            if PROD_RE.search(x) or GH_ENV_RE.search(x) or ENV_ARG.match(v):
-                deny(f"gh workflow run with '{x}': staging/prod workflows are dispatched by a human, never an agent")
+            if PROD_RE.search(x) or ENV_ARG.match(v):
+                deny(f"gh workflow run with '{x}': prod workflows are dispatched by a human, never an agent")
     if grp == "api":
         method = None
         for i, x in enumerate(args):
@@ -1641,8 +1643,8 @@ def check_heredocs(docs, a0, argv, nxt, cwd, scratch, depth, env, st):
 
 def check_skill(ti):
     name = str(ti.get("skill", "")); args = str(ti.get("args", ""))
-    if re.search(r"(^|:)(deploy|rollback)$", name) and re.search(r"--target[= ](prod|production|staging)", args):
-        deny(f"/{name} {args}: staging/prod deploys are human-only")
+    if re.search(r"(^|:)(deploy|rollback)$", name) and re.search(r"--target[= ](prod|production)", args):
+        deny(f"/{name} {args}: prod deploys are human-only")
 
 def check_write(tool, ti):
     fp = ti.get("file_path", "") or ti.get("notebook_path", "")
@@ -1717,7 +1719,7 @@ if [ $RC -eq 0 ] || [ $RC -eq 2 ]; then
   exit $RC
 fi
 # Engine crashed: fail closed for sensitive tools, otherwise let the normal permission flow decide.
-if printf '%s' "$INPUT" | grep -Eq '(kubectl|helm|limactl|kubecolor|aws |gcloud|terraform|crane|-eks\.sh|eks-bootstrap|--target=(prod|staging))'; then
+if printf '%s' "$INPUT" | grep -Eq '(kubectl|helm|limactl|kubecolor|aws |gcloud|terraform|crane|-eks\.sh|eks-bootstrap|--target=prod)'; then
   echo "sdlc-guard: engine error (rc=$RC) on a cluster/cloud command; failing closed. ${ERR}" >&2; exit 2
 fi
 exit 0
