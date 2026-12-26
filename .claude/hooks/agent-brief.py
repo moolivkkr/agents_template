@@ -7,14 +7,14 @@ When the prompt names spec files or requirement IDs, the brief holds those in fu
 phase. A starting agent isn't told its own prompt's brief by the event, so PreToolUse prepares it and records it, and SubagentStart
 lists the ones prepared for that role in the last minutes; the agent takes the one that matches its task.
 Roles that need no brief are listed in sdlc-graph.py (BRIEF_PARTS, NO_BRIEF). Phase: run.json while a run is active, else
-the newest phase without a passed gate. /accept covers every phase, so it gets none.
+the one the prompt names, else the newest without a passed gate (a later phase can already have specs). /accept covers every phase, so it gets none.
 Off: SDLC_BRIEF=0. Any problem: no brief, one line in agent_state/graph/briefs-errors.log, exit 0 (never blocks an agent)."""
 import glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def phase_of(root):
+def phase_of(root, text=""):
     try:
         run = json.load(open(os.path.join(root, "agent_state/autonomous/run.json")))
     except (OSError, ValueError):
@@ -26,6 +26,10 @@ def phase_of(root):
         return max(1, int(n)) if n.isdigit() else None     # /init is phase 0 and starts phase 1's first agents
     ns = {int(m.group(1)) for p in glob.glob(os.path.join(root, "docs/design/phases/*/")) + glob.glob(os.path.join(root, "agent_state/phases/*/"))
           for m in [re.search(r"/(\d+)/$", p)] if m and m.group(1) != "0"}
+    for pat in (r"phases/(\d+)/", r"\bphase[\s=:#*`]{1,4}(\d+)\b"):          # paths first: they say where the work is
+        named = [int(x) for x in re.findall(pat, text, re.I) if int(x) in ns]
+        if named:
+            return max(dict.fromkeys(named), key=named.count)
     open_ = [n for n in ns if not os.path.exists(os.path.join(root, f"agent_state/phases/{n}/gate.passed"))]
     return max(open_) if open_ else None
 
@@ -66,18 +70,21 @@ def main():
         role = ((ti.get("subagent_type") if spawn else ev.get("agent_type")) or "").split(":")[-1]
         if os.environ.get("SDLC_BRIEF") == "0" or not re.fullmatch(r"\w+", role) or not os.path.exists(os.path.join(root, "docs/BRD.md")):
             return
-        n = phase_of(root)
-        if n is None:
+        text = f"{ti.get('description', '')} {ti.get('prompt', '')}"
+        ready = [] if spawn else [x["line"] for x in prepared(root, ev.get("session_id"), role, time.time())]
+        n = phase_of(root, text)
+        if n is None and not ready:
             return
         if spawn:
-            line = brief(root, n, role, f"{ti.get('description', '')} {ti.get('prompt', '')}")
+            line = brief(root, n, role, text)
             if line:
                 with open(os.path.join(root, "agent_state/graph/briefs/prepared.jsonl"), "a") as f:
                     f.write(json.dumps({"ts": time.time(), "session": ev.get("session_id"), "role": role, "line": line}) + "\n")
             return
-        lines = [x["line"] for x in prepared(root, ev.get("session_id"), role, time.time())] or [brief(root, n, role)]
+        lines = ready or [brief(root, n, role)]
         if not lines[0]:
             return                                          # a role that needs none
+        n = (re.search(r"briefs/phase-(\d+)/", lines[0]) or [0, n])[1]
         # 'x.md x-2.md ... x-9.md' is shortened, because a hook may add at most 10,000 characters
         short = lambda l: re.sub(r"(\S+)\.md (\S+-2\.md)(?: \S+-\d+\.md)*? (\S+-(\d+)\.md)(?= \()", r"\1.md, then \1-2.md to \1-\4.md", l)
         line = short(lines[0]) if len(lines) == 1 else ("Several agents with your role start now, one per component. Take the ONE brief whose "
