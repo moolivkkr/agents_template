@@ -38,7 +38,7 @@ quality_gates:
 dependencies:
   upstream: [architecture_orchestrator, project_planner]
   runs_after: [backend_audit_agent, codebase_mapper, database_agent, migration_agent]
-  downstream: [api_developer, breaking_change_reviewer, code_optimizer, code_quality_verifier, code_reviewer_I, code_reviewer_II, demo_documenter, dependency_scanner, deployment_agent, documentation_agent, integration_test_agent, observability_agent, performance_agent, security_reviewer, solution_selector, spec_impl_reconciler, tenant_isolation_verifier, unit_test_agent]  # derived by _sync-deps.py — do not hand-edit
+  downstream: [api_developer, breaking_change_reviewer, claim_verifier, code_optimizer, code_quality_verifier, code_reviewer_I, code_reviewer_II, demo_documenter, dependency_scanner, deployment_agent, documentation_agent, integration_test_agent, observability_agent, performance_agent, security_reviewer, solution_selector, spec_impl_reconciler, tenant_isolation_verifier, unit_test_agent]  # derived by _sync-deps.py — do not hand-edit
 skill_packs:
   - "~/.claude/skills/api/response-envelope.md"
   - "~/.claude/skills/security/secure-coding.md"

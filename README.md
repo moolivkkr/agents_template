@@ -623,9 +623,14 @@ Wave 4    Review + reconcile + acceptance, one named agent each, in parallel:
                        ui_standards_auditor · migration_safety_reviewer · breaking_change_reviewer
             Track C  spec_impl_reconciler · spec_test_reconciler
             Track B  acceptance_test_agent (against the live app; RN persona flows on both platforms)
+            Claims   claim_verifier, one per gate claim, all at the same time (again in 5v for claims whose code changed)
 Wave 5    Collective feedback + fix loop (adaptive replanning, re-run affected tiers)
 Wave 6    Gate — verify-gate.sh: roster.required ⊆ completed entries in execution.jsonl, reports non-stub
 ```
+
+**The order is checked by a script.** `phase-order.py` knows which agent reads whose output. As a hook it refuses an agent that starts
+before its inputs exist and a fix round while a first check is missing, and when the last running agent returns it tells the session what is ready
+and what was forgotten. By hand: `python3 .claude/hooks/phase-order.py status --phase N`. Off: `SDLC_ORDER=0`.
 
 **Roster-driven report checks.** Conditional agents run only when Wave 0b puts them in `roster.json` (web UI → `accessibility_auditor`; mobile screens changed → the four mobile agents; UI or mobile changed → `ui_standards_auditor`; migrations → `migration_safety_reviewer`; cross-phase contract change → `breaking_change_reviewer`; multi-tenant → `tenant_isolation_verifier`). The Wave 3 and Wave 4 verification blocks require exactly the reports of the agents in the roster, so a skipped reviewer is either an explicit, documented omission or a gate failure.
 
@@ -809,7 +814,7 @@ Generated file names carry the project suffix, but each generated agent's `name:
 
 ### Core agents (always available)
 
-These live in `~/.claude/agents/` after install. No project setup required. The repo ships **71 core agents** (`.claude/agents/core/`) and **10 generation templates** (`.claude/agents/templates/`); the tables below cover the main ones, and [.claude/agents/INVENTORY.md](.claude/agents/INVENTORY.md) is the complete index with inputs, outputs and effort levels.
+These live in `~/.claude/agents/` after install. No project setup required. The repo ships **72 core agents** (`.claude/agents/core/`) and **10 generation templates** (`.claude/agents/templates/`); the tables below cover the main ones, and [.claude/agents/INVENTORY.md](.claude/agents/INVENTORY.md) is the complete index with inputs, outputs and effort levels.
 
 #### Requirements & Planning
 
@@ -1064,7 +1069,7 @@ Providing your own seed data gives you deterministic acceptance tests from day o
 
 Agents that decide, design, write product code or judge it run on Opus. 20 agents that follow a script, template or inventory run on Sonnet, at about half the cost for the same tokens. The list is in `.claude/skills/core/model-routing.md`; `effort` tunes depth per agent.
 
-Counts cover the 71 core agents and 10 generation templates (81 files).
+Counts cover the 72 core agents and 10 generation templates (82 files).
 
 | Effort | Agents | Rationale |
 |------|--------|-----------|

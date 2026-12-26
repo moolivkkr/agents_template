@@ -212,6 +212,27 @@ Same brief again, from the start, with the narrower briefs, without the list of 
 
 One build each, so differences of a few dollars mean nothing, and the fourth didn't pass its gate, so the totals don't cover the same work. The 38 fixed checks of the finished app weren't run on it. In the third build the last checker tried at most about 170 key presses in a row, so that build may hide a similar fault.
 
+## Where the third and fourth builds waited
+
+From the ledgers, which hooks write. Coding to gate took about 75 minutes in the third build and 71 in the fourth (without the time the
+owner took to answer).
+
+| | Third | Fourth |
+|---|---|---|
+| Final check of the claims | 14.5 + 6.4 min | **19.1 + 9.8 min** |
+| Agent that waited for another's file | 12 min | 0 |
+| Agents held up by the slowest of their batch | about 2 min | about 2 min |
+| Required agents that never ran | 0 | 0 |
+
+- **The final check was the longest wait.** One agent took five unrelated claims one after another, and commands were only 1 minute of the 19.
+  It ran last, so in both builds what it found cost another round.
+- **Missed steps show up as late steps.** The roster check left no agent out. In the second build, though, the first fix round began while four checks
+  had not reported yet, and in the third an agent started beside the one it depends on.
+
+**Changed:** each claim gets its own agent, all at the same time, started with the first reviews. At the end only the claims whose code changed are
+checked again. A script (`phase-order.py`) refuses an agent that starts before its inputs exist. Replayed over the ledgers of four builds, it refuses both
+cases above and nothing in the fourth build. **Not measured yet: the time and cost of the split check.**
+
 ## The index, agent by agent
 
 141 separate runs of single agents and commands ($307) found and fixed places where the index wasn't used. For the agents and

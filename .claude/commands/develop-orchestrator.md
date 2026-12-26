@@ -378,16 +378,20 @@ single message with all its agents:
 
 | Batch | Starts after | Agents (those in the roster) |
 |---|---|---|
-| 1 | Wave 3.5 deploy | 3a unit, 3b integration, `ui_test_agent`, `mobile_test_agent`; all of Track A except `code_quality_verifier` and `mobile_platform_auditor`; `spec_impl_reconciler`; `acceptance_test_agent` (after its pre-step); `reliability_agent` |
+| 1 | Wave 3.5 deploy | 3a unit, 3b integration, `ui_test_agent`, `mobile_test_agent`; all of Track A except `code_quality_verifier` and `mobile_platform_auditor`; `spec_impl_reconciler`; `acceptance_test_agent` (after its pre-step); `reliability_agent`; one `claim_verifier` per claim in `claims.json` (`gate-verification.md`, Layer 3) |
 | 2 | batch 1 | `e2e_orchestrator`, `mobile_e2e_orchestrator`, `code_quality_verifier` (it also reads the tests). `mobile_platform_auditor` follows the device run |
 | 3 | batch 2 | `test_runner` (3v). Then `spec_test_reconciler`, which needs its results. Then `performance_agent` and `system_test_agent`, each alone: load and restarts would spoil the others' results |
-| 4 | batch 3, with **every** report of batches 1-3 written | One fix round for everything found in 1-3 (Wave 4 fix loop), then Wave 5v |
+| 4 | batch 3, with **every** report of batches 1-3 written | One fix round for everything found in 1-3 (Wave 4 fix loop), refuted claims included, then Wave 5v |
 
+- **A script knows the order; ask it, don't work it out:** `python3 .claude/hooks/phase-order.py status --phase ${PHASE}` prints what is
+  running, what is ready to start, what waits for which agent, and which roster agent or claim is still missing. Run it whenever an agent
+  returns and before a fix round. Start everything under READY in one message. As a hook it refuses an agent that starts too early
+  and says what it waits for; do that first. Only when a step can't wait (the app doesn't start), put `ORDER: <reason>` on a line of the prompt.
 - **An agent that needs another agent's file starts after that agent has returned,** and only if the file is there. Never tell an
   agent to wait or check for a file. In one build `test_runner` was refused after 25 seconds, and `spec_test_reconciler`, started with
   it, checked for its results for 12 minutes.
 - In spawn prompts, don't add "stop on any refusal": the operating contract says when an agent stops and when it carries on.
-- Record `wave4_sha` just before batch 1. Test files committed later are read by `code_quality_verifier` and
+- Record `wave4_sha` and write `claims.json` just before batch 1. Test files committed later are read by `code_quality_verifier` and
   `spec_test_reconciler`, and Wave 5v reviews the security of everything after that commit.
 - If the deploy takes over 2 minutes (a cluster), start the batch 1 agents that only read code (3a, 3b, reviewers without
   a browser, `spec_impl_reconciler`) while it runs, and the ones that need `APP_BASE_URL` when it is healthy.
@@ -1386,7 +1390,7 @@ STALE="$(for f in "$P"/reports/*.json agent_state/reconciliation/phase-${PHASE}/
 echo "stale evidence:"; echo "${STALE:-  none}"
 ```
 
-When anything is stale: step 1, then steps 2, 3 and 5 together, then step 4 last:
+When anything is stale: step 1, then steps 2, 3, 5 and 6 together, then step 4 last:
 1. **Redeploy.** On k8s run `PHASE=${PHASE} scripts/k8s/deploy.sh dev && PHASE=${PHASE} scripts/k8s/deploy.sh qa`,
    which gives fresh `deploy_dev`/`deploy_qa` evidence. On compose, rebuild and restart.
 2. **Re-run the tests.** Spawn `test_runner` (subagent_type: test_runner): every tier at `CODE_SHA`,
@@ -1401,6 +1405,8 @@ When anything is stale: step 1, then steps 2, 3 and 5 together, then step 4 last
    (subagent_type: security_reviewer) scoped to
    `git diff $(cat $P/wave4_sha)..HEAD -- . ':(exclude)agent_state'`, then re-run its fix loop if it
    finds anything.
+6. **Re-check the claims that need it.** `python3 .claude/hooks/phase-order.py claims --phase ${PHASE}` lists them; one `claim_verifier` each.
+   Run this step also when nothing else is stale: a claim added for a fix hasn't been checked yet.
 
 Then Wave 6. If Wave 6 routes failures back to Wave 5, Wave 5v runs again: the gate never sees
 evidence from before the last fix.
@@ -1417,7 +1423,7 @@ trust the subagent's report), Layer 2 (numeric `gate_score ≥ 0.90`), and Layer
 refutation of high-stakes claims) before writing `gate.passed`.
 
 **Order:** Layer 0 (below) → Layer 0c debate dispatch → Layer 0b roster + hook → Layer 1 re-verification → Layer 2
-score → Layer 3 for security/tenant-isolation/"fixed" claims → write `gate_score.md` → only then
+score → Layer 3: every claim in `claims.json` CURRENT (checked in batch 1 and 5v, not started here) → write `gate_score.md` → only then
 `gate.passed`.
 
 0a. **What the hook enforces** (since the 2026-09-30 board review), so you don't re-implement it:

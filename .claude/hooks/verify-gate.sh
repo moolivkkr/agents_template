@@ -45,6 +45,8 @@
 #                             tc-inventory.py's rules, which always block, + four stricter checks — malformed ID
 #                             cells, range-defined IDs, results mode and base_sha required — that are WARNINGS
 #                             until agent_state/config/gate-policy.json enforces them; D-002).
+#   (i)  gate claims          — when the phase has claims.json: every claim was attacked by claim_verifier and stands on
+#                             the current code (phase-order.py claims --check). An open security claim is a security finding.
 #   (d)  gate.passed honesty — if manifest.json has gate.passed==true, (a)-(c) must STILL hold
 #                             (this catches the known "gate.passed written without reports" bug).
 #
@@ -610,6 +612,31 @@ else
   else
     while IFS= read -r b; do [ -n "$b" ] && fail "tc: ${b#BLOCKING: TC: }"; done < <(printf '%s\n' "$TC_OUT" | grep '^BLOCKING: ')
     grep -q '^BLOCKING: ' <<<"$TC_OUT" || fail "sdlc-graph.py gate failed (exit $TC_RC) — run it by hand: python3 $SDLC_GRAPH gate --phase $PHASE --tc-only"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 5a4. Check (i): every claim of claims.json was tried and stands on the current code (gate-verification.md, Layer 3).
+#      A phase without claims.json predates this check: a note, not a failure.
+# ---------------------------------------------------------------------------
+echo "── (i) gate claims ──"
+PHASE_ORDER="${HOOK_DIR:-.claude/hooks}/phase-order.py"
+[ -f "$PHASE_ORDER" ] || PHASE_ORDER=".claude/hooks/phase-order.py"
+if [ ! -f "$PHASE_DIR/claims.json" ]; then
+  ok "no claims.json for phase $PHASE — nothing recorded to check here (Layer 3 in gate-verification.md)"
+elif [ "$AUTODETECT" = "true" ]; then
+  ok "turn-end sweep: claims are checked on an explicit gate (verify-gate.sh $PHASE)"
+elif [ ! -f "$PHASE_ORDER" ] || ! command -v python3 >/dev/null 2>&1; then
+  fail "claims.json exists but phase-order.py (or python3) is unavailable — can't tell whether the claims stand."
+else
+  CL_OUT="$(python3 "$PHASE_ORDER" claims --root "$PWD" --phase "$PHASE" --check 2>&1)"; CL_RC=$?
+  printf '%s\n' "$CL_OUT" | grep -v '^BLOCKING: ' | sed 's/^/    /'
+  if [ "$CL_RC" -eq 0 ]; then ok "every gate claim of phase $PHASE was checked on this code and stands"
+  else
+    # an open security claim is a security finding: forcing the gate past it needs its own acknowledgement
+    SECURITY_FAILS=$((SECURITY_FAILS + $(printf '%s\n' "$CL_OUT" | grep -c '^BLOCKING: security ')))
+    while IFS= read -r b; do [ -n "$b" ] && fail "claims: ${b#BLOCKING: }"; done < <(printf '%s\n' "$CL_OUT" | grep '^BLOCKING: ')
+    grep -q '^BLOCKING: ' <<<"$CL_OUT" || fail "phase-order.py claims failed (exit $CL_RC): $CL_OUT"
   fi
 fi
 

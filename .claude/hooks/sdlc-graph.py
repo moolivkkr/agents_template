@@ -2952,6 +2952,7 @@ NO_BRIEF = {
                      "requirements_brd_reconciler", "agent_factory", "pipeline_completeness_agent"), _whole),
     **dict.fromkeys(("codebase_mapper", "code_optimizer", "ui_code_optimizer"), "works from the code: consumers, impact, flow, repomap"),
     **dict.fromkeys(("debate_moderator", "debate_researcher", "debate_advocate", "debate_arbitrator"), "gets its question in a request file"),
+    "claim_verifier": "checks one claim; its prompt quotes the claim and names the source line and files",
     **dict.fromkeys(("demo_executor", "demo_validator", "architecture_orchestrator"), _none),
     **dict.fromkeys(("phase_builder", "phase_reviewer"), "/direct writes one short page and no specs"),
     **dict.fromkeys(("capability_flow_mapper", "product_api_researcher", "product_doc_researcher", "product_video_researcher",

@@ -113,8 +113,8 @@ passing phases*. They never trade a failure for points elsewhere. The hard failu
 
 For the highest-risk claims (security-critical code, tenant isolation, "the bug is fixed"),
 run the verification on a **different model** than the one that produced the work — a model
-verifying its own output shares its blind spots. Product code is written on Opus, so launch the verifier
-with `model: fable` (see `model-routing.md`), in a fresh context that did not produce the work. The verifier is prompted to **refute**:
+verifying its own output shares its blind spots. Product code is written on Opus, so `claim_verifier` runs on Fable
+(see `model-routing.md`), in a fresh context that did not produce the work. It is prompted to **refute**:
 
 ```text
 "Try to prove this claim is FALSE. Find one counterexample, one uncovered path, or one file:line
@@ -133,6 +133,22 @@ If the source gives no limit, say so in the claim instead of inventing one. Sort
 - **It breaks none of them** → the claim stands. Collect these and record them once, as known limits, after the gate
   passes. They change no code, so they re-run nothing. If you can't say which it is, treat it as REFUTED.
 
+**One verifier per claim, all at the same time, and early.** In two measured builds one verifier worked through five unrelated
+claims in a row, last of all: 15 and 19 minutes, of which 1 was commands. What it found then cost a second fix round.
+1. **Write the claims** when batch 1 is about to start, in `agent_state/phases/${PHASE}/claims.json`:
+   `{"claims": [{"id": "C1", "claim": "<word for word>", "source": "docs/BRD.md:101", "files": ["src/engine/"], "security": false}]}`.
+   `files` names every folder or file the claim depends on, including what those files import; leave it out if you aren't sure.
+   Security, privacy and tenant-isolation claims get `"security": true`. Split a claim that covers two unrelated things.
+2. **First check, with batch 1:** one `claim_verifier` per claim in the same message. A refuted claim goes into the one fix round.
+   A fix that needs a decision goes to a debate then, not at the gate.
+3. **Final check, with Wave 5v:** `python3 .claude/hooks/phase-order.py claims --phase ${PHASE}` lists what must be checked again:
+   every refuted claim, every claim whose text changed, and every claim with a changed file it depends on (for a security claim: any
+   product file). Start those verifiers in one message, after the last fix is committed and deployed. A claim that is listed as CURRENT was checked on the
+   same code, so its verdict holds.
+4. A claim about a fix ("the bug is fixed") is added when the fix is made, and is checked in step 3.
+
+`verify-gate.sh` (i) blocks while any claim is open or refuted. Never edit a verdict file yourself.
+
 Majority-refute → the item fails regardless of the gate_score. Reserve Layer 3 for items where
 a false pass is expensive; running it on everything is wasteful.
 
@@ -146,7 +162,7 @@ Write `agent_state/phases/${PHASE}/reports/gate_score.md`:
 - gate_score: 0.93  (threshold 0.90) → PASS
 - Layer 1 (evidence): 12/12 items Confirmed by parent re-run
 - Layer 2 (graded): [per-dimension table]
-- Layer 3 (cross-model): tenant-isolation claim — verified by opus, NOT refuted
+- Layer 3 (cross-model): 4 claims, each checked by its own claim_verifier (Fable), none refuted; C2 checked again after the fix round
 - Blocking issues: none
 ```
 A gate may write `gate.passed` ONLY when Layer 1 has zero unproven items, `gate_score ≥ threshold`,

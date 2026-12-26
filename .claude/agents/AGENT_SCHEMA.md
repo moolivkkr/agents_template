@@ -21,6 +21,7 @@ All agent files use YAML frontmatter (delimited by `---`) to declare metadata. T
 |-------|-------------|
 | `opus` | The default: planning, specifications, product code, reviews that need judgment |
 | `sonnet` | Work that follows a script, template or inventory and is checked by a later step. Listed in `~/.claude/skills/core/model-routing.md` |
+| `fable` | Only `claim_verifier`: it judges work that Opus produced, so it runs on another model |
 
 ### Valid `category` Values
 
@@ -240,7 +241,7 @@ category: development
 
 1. `name` must be unique across all agents (core + generated)
 2. `name` must match the filename (e.g., `name: brd_agent` in `brd_agent.md`)
-3. `model` must be one of: `opus`, `sonnet`, `haiku`
+3. `model` must be one of: `opus`, `sonnet`, `haiku`, `fable`
 4. `category` must be one of the values listed above
 5. If `subagents` is declared, each listed agent must exist as a file
 6. If `invoked_by` references an agent, that agent should list this one in `subagents` or `downstream`

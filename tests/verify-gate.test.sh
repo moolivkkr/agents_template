@@ -417,6 +417,18 @@ D=$(new_phase stitch_forced); full_phase "$D"; stitch_fixture "$D" 's["status"] 
 echo '{"phase":1,"blockers":[{"gate_item":"stitch","details":"orders drift"}],"user_rationale":"owner accepts drift until phase 2"}' > "$D/agent_state/phases/1/gate.forced"
 LAST_OUT="$(run_hook "$D" 1)"; check "(g) a Stitch finding is overridable only by a user-approved gate.forced" 0 "$?" "FORCED PASS"
 
+# (i) gate claims (gate-verification.md, Layer 3)
+claim() { mkdir -p "$1/agent_state/phases/1/reports/claims"
+  printf '{"claims":[{"id":"C1","claim":"input is never run as code","source":"docs/BRD.md:1","security":%s}]}' "$3" > "$1/agent_state/phases/1/claims.json"
+  [ -z "$2" ] || printf '{"id":"C1","claim":"input is never run as code","verdict":"%s","code_sha":"%s"}' "$2" "$(git -C "$1" rev-parse HEAD)" > "$1/agent_state/phases/1/reports/claims/C1.json"; }
+D=$(new_phase claim_ok); full_phase "$D"; claim "$D" STANDS true
+LAST_OUT="$(run_hook "$D" 1)"; check "(i) a claim that stands on this code PASSes" 0 "$?" "every gate claim"
+D=$(new_phase claim_never); full_phase "$D"; claim "$D" "" false
+LAST_OUT="$(run_hook "$D" 1)"; check "(i) a claim nobody checked BLOCKs" 2 "$?" "never checked"
+D=$(new_phase claim_refuted); full_phase "$D"; claim "$D" REFUTED true
+echo '{"phase":1,"blockers":[{"gate_item":"claims"}],"user_rationale":"later"}' > "$D/agent_state/phases/1/gate.forced"
+LAST_OUT="$(run_hook "$D" 1)"; check "(i) a refuted security claim can't be forced without its own acknowledgement" 2 "$?" "security finding"
+
 echo "────────────────────────────────────────────"
 echo "verify-gate.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

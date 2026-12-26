@@ -202,6 +202,12 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
 | `spec_test_reconciler` | sonnet/high | specs, test results | specs_vs_tests.md | Step 4: specs match tests |
 | `pipeline_completeness_agent` | opus/high | all reconciliation reports, manifests, BRD | pipeline_completeness_report.md | Step 5: full chain validation (capstone) |
 
+### Gate claims
+
+| Agent | Model/effort | Input | Output | Notes |
+|---|---|---|---|---|
+| `claim_verifier` | fable/high | one claim from claims.json | reports/claims/C*.md + .json | One instance per claim, with the first review batch; again in Wave 5v for claims whose code changed |
+
 ### Decision Support
 
 | Agent | Model/effort | Input | Output | Notes |
@@ -376,7 +382,7 @@ debate team (on-demand, any pipeline):
 
 | Location | Count |
 |---|---|
-| Core agents (`.claude/agents/core/`) | 71 |
+| Core agents (`.claude/agents/core/`) | 72 |
 | Generation templates (`~/.claude/agents/templates/`) | 10 |
 | Generated agents (`.claude/agents/generated/`) | 0 in repo — populated at `/init` by `agent_factory` (gitignored) |
 | **Total agents (repo)** | **81** |
@@ -390,7 +396,7 @@ debate team (on-demand, any pipeline):
 | Design | 8 (incl. `eagle_diagram_agent` — 10,000-ft strategic overview) |
 | Implementation (generated) | 5 (incl. `mobile_developer` — React Native iOS + Android) |
 | Testing | 7 (+ `mobile_test_agent` template) |
-| Review & Security | 12 (incl. `ui_standards_auditor`, `mobile_platform_auditor`, `breaking_change_reviewer`, `migration_safety_reviewer`, `threat_model_agent` STRIDE, `accessibility_auditor` WCAG-AA) |
+| Review & Security | 13 (incl. `claim_verifier`, `ui_standards_auditor`, `mobile_platform_auditor`, `breaking_change_reviewer`, `migration_safety_reviewer`, `threat_model_agent` STRIDE, `accessibility_auditor` WCAG-AA) |
 | Reconciliation | 6 |
 | Decision Support | 5 (incl. `solution_selector` — candidate-selection winner) |
 | Infrastructure | 4 (incl. `reliability_agent` — SLO/error-budget/runbooks) |
