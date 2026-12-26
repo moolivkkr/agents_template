@@ -27,7 +27,7 @@ Usage: sdlc-graph.py [--root DIR] [--graph-dir DIR] [--json] [--max-tokens N] [-
                                          Test roles get their tier's rows; developers, verifiers, auditors and
                                          spec_impl_reconciler get a role profile (PROFILE_ROLES): the spec
                                          sections their job needs + every skipped span, and role inventories
-  brief --agents A,B --phase N           writes one file per agent (agent_state/phases/N/briefs/<agent>.md) with the TEXT it
+  brief --agents A,B --phase N           writes one file per agent (agent_state/graph/briefs/phase-N/<agent>.md) with the TEXT it
                                          needs: facts, decisions, this phase's requirements, its spec sections,
                                          its work list or changes. Run it just before you start the agents
   diff-context [--base SHA] [--phase N]  changed symbols (spans) since SHA (default: the phase's base_sha),
@@ -2931,6 +2931,25 @@ BRIEF_PARTS = {
     "accessibility_auditor": "spans", "ui_standards_auditor": "spans", "code_quality_verifier": "spans",
     "tenant_isolation_verifier": "spans", "migration_safety_reviewer": "spans", "reliability_agent": "ctx diff",
     "performance_agent": "ctx spans", "system_test_agent": "plan spans",
+    "database_agent": "ctx spans", "migration_agent": "ctx spans", "backend_developer": "ctx spans", "api_developer": "ctx spans",
+    "ui_developer": "ctx spans", "mobile_developer": "ctx spans", "unit_test_agent": "ctx spans", "integration_test_agent": "ctx spans",
+    "ui_test_agent": "ctx spans", "mobile_test_agent": "ctx spans", "mobile_e2e_orchestrator": "spans", "manual_test_agent": "req spans",
+    "mobile_platform_auditor": "ctx screens", "wireframe_generator": "ctx", "solution_selector": "ctx specs",
+    "ci_cd_agent": "guide", "deployment_agent": "guide", "observability_agent": "guide diff", "documentation_agent": "ctx contracts diff",
+    "demo_documenter": "req plan", "c4_diagram_agent": "guide plan", "sequence_diagram_agent": "plan specs",
+    "deployment_diagram_agent": "guide", "eagle_diagram_agent": "guide",
+}
+_whole = "reads whole source documents by design: it writes or compares all of them"
+_none = "doesn't work from the phase documents"
+NO_BRIEF = {
+    **dict.fromkeys(("brd_agent", "brd_analyzer", "brd_interviewer", "brd_writer", "impl_guidelines_agent", "product_manager",
+                     "requirements_brd_reconciler", "agent_factory", "pipeline_completeness_agent"), _whole),
+    **dict.fromkeys(("codebase_mapper", "code_optimizer", "ui_code_optimizer"), "works from the code: consumers, impact, flow, repomap"),
+    **dict.fromkeys(("debate_moderator", "debate_researcher", "debate_advocate", "debate_arbitrator"), "gets its question in a request file"),
+    **dict.fromkeys(("demo_executor", "demo_validator", "architecture_orchestrator"), _none),
+    **dict.fromkeys(("phase_builder", "phase_reviewer"), "/direct writes one short page and no specs"),
+    **dict.fromkeys(("capability_flow_mapper", "product_api_researcher", "product_doc_researcher", "product_video_researcher",
+                     "workflow_synthesizer"), "researches an outside product"),
 }
 BRIEF_PART_CHARS = 72000                                 # the Read tool takes about 25k tokens a call
 
@@ -2971,7 +2990,7 @@ def brief_requirements(g, phase):
 
 def write_brief(g, a, phase, role):
     P = f"docs/design/phases/{phase}"
-    parts = BRIEF_PARTS.get(role, "ctx spans" if role in ROLE_TIERS or role in PROFILE_ROLES or role in DEV_ROLES else "ctx").split()
+    parts = BRIEF_PARTS[role].split()
     have = lambda rel: os.path.exists(os.path.join(g.root, rel))
     body, inc = [], []
 
@@ -3047,11 +3066,11 @@ def write_brief(g, a, phase, role):
             chunks.append(cur); cur = "(continued)"
         cur += "\n\n" + b
     chunks.append(cur)
-    d = os.path.join(g.root, "agent_state", "phases", str(phase), "briefs")
+    d = os.path.join(g.root, "agent_state", "graph", "briefs", f"phase-{phase}")     # ignored by git, like the index
     os.makedirs(d, exist_ok=True)
     paths = []
     for k, c in enumerate(chunks, 1):
-        rel = f"agent_state/phases/{phase}/briefs/{role}{'' if k == 1 else f'-{k}'}.md"
+        rel = f"agent_state/graph/briefs/phase-{phase}/{role}{'' if k == 1 else f'-{k}'}.md"
         with open(os.path.join(g.root, rel), "w", encoding="utf-8") as f:
             f.write(c + "\n")
         paths.append(rel)
@@ -3063,7 +3082,8 @@ def cmd_brief(g, a):
     bad = [r for r in roles if not re.fullmatch(r"[A-Za-z0-9_]+", r)]
     if bad:
         return {"_line": f"sdlc-graph: not an agent name: {bad[0]}", "_rc": 2}
-    return {"_line": "\n".join(write_brief(g, a, int(a.phase), r) for r in roles)}
+    return {"_line": "\n".join(write_brief(g, a, int(a.phase), r) if r in BRIEF_PARTS else
+                              f"no brief for {r}: {NO_BRIEF.get(r, 'not a phase agent')}" for r in roles)}
 
 
 def changed_since(g, base):

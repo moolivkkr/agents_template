@@ -129,8 +129,7 @@ mkdir -p agent_state/phases/${PHASE}/research
 
 ## Step 1 — Codebase Analysis
 
-**Agent:** `phase_assumptions_analyzer`. First run `python3 .claude/hooks/sdlc-graph.py brief --phase ${PHASE} --agents phase_assumptions_analyzer`
-and copy the printed `BRIEF` line into its prompt. Do the same for `decision_researcher` in Step 2.
+**Agent:** `phase_assumptions_analyzer`. It gets its reading as a brief when it starts (`agent-brief.py` hook).
 
 Deep analysis of the codebase, BRD, and implementation guidelines to surface every assumption a planner would make. This is the most important step — it produces the raw material for all subsequent steps.
 

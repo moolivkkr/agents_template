@@ -99,7 +99,7 @@ derived from it as stale; `/recon` and `/accept` do that.
 |---|---|
 | `build [--incremental]` | `/develop` Wave 0c, `/accept`, `/map`. Every query also refreshes the graph incrementally first. |
 | `context --agent ROLE --phase N` | Developers, test writers, `code_quality_verifier`, `tenant_isolation_verifier`, `migration_safety_reviewer`, `accessibility_auditor`, `ui_standards_auditor`, `spec_impl_reconciler`: their TC rows and the only spec sections to read |
-| `brief --phase N --agents A,B` | `/discuss`, `/plan`, `/design` and `/develop`, before every batch of agents: writes each agent's reading into one file, `agent_state/phases/N/briefs/<agent>.md` |
+| `brief --phase N --agents A,B` | **Every phase agent, whatever command starts it:** the `agent-brief.py` hook (SubagentStart) writes its reading into `agent_state/graph/briefs/phase-N/<agent>.md` and points it there. `BRIEF_PARTS` and `NO_BRIEF` in the script list every agent. Check a real run with `scripts/index-usage.py <project>` |
 | `diff-context [--base SHA]` | `code_reviewer_I`/`II`, `security_reviewer`: changed symbols and the endpoints, tables, TCs and FRs they touch |
 | `consumers` / `impact` / `flow` | **Every agent and every session, before a text search** (see below) |
 | `consumers --changed-since` / `trace` / `orphans` | `breaking_change_reviewer`, `spec_impl_reconciler`; `requirements_brd_reconciler` (`trace` / `orphans` for requirements/ ↔ BRD) |

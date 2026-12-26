@@ -306,14 +306,10 @@ training. If this task touches anything marked RETIRED/superseded/reversed there
 instead of proceeding. Do not re-litigate an active decision without new evidence.
 ```
 
-**Brief on every spawn.** Just before you spawn a batch, let the project index write each agent's reading:
-```bash
-python3 .claude/hooks/sdlc-graph.py brief --phase "${PHASE}" --agents <role>,<role>,…
-```
-It prints one `BRIEF <role>: <paths>` line per agent. Copy that line into the agent's prompt, under the ground-truth line.
-The brief holds the facts, decisions, requirements, spec sections and work list for that role, so the reading and
-`context` / `diff-context` instructions in the prompts below are already done. When it fails, leave the line out and say
-so in the wave checkpoint. A re-review or a fix gets no new brief: name the findings and the changed files instead.
+**Briefs are automatic.** When an agent starts, the `agent-brief.py` hook writes its facts, decisions, requirements, spec
+sections and work list to `agent_state/graph/briefs/phase-N/<agent>.md` and tells it to read that first. The reading and
+`context` / `diff-context` instructions in the prompts below are then already done; they are for a project without the
+hook. Don't paste document text into a prompt, and don't tell an agent to read a whole document.
 
 The wave prompts below omit this line only for brevity — you must add it to each. See
 `~/.claude/skills/core/shared-context-protocol.md`.

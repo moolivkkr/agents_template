@@ -47,6 +47,9 @@ else
 fi
 ```
 
+**Ask the code index first:** `python3 .claude/hooks/sdlc-graph.py impact <changed file>` names the callers, endpoints and
+tests a change reaches, for Go, Python and TypeScript/JavaScript. Use Steps 2 to 4 for other languages, or when it fails.
+
 ### Step 2 — Map Files to Packages/Modules
 
 ```bash

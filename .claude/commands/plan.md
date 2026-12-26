@@ -416,9 +416,8 @@ in the gated TC inventory. Before this step existed, threat-model tests reached 
 
 ## Schedule for Steps 2 to 4
 
-Before each batch run `python3 .claude/hooks/sdlc-graph.py brief --phase ${PHASE} --agents <role>,<role>,…` and copy
-each printed `BRIEF` line into that agent's prompt; it replaces the "Agent Context Protocol" reading. The same goes for
-`project_planner` in Step 1.
+Each agent gets its reading as a brief when it starts (`agent-brief.py` hook), which replaces the "Agent Context Protocol"
+list. Create `docs/design/phases/${PHASE}/` first, so the hook knows the phase.
 
 Every step runs. Start each when its inputs exist, one message per batch:
 1. Step 2: all `spec_writer`s together, one per component. When the phase has no HTTP API, `/design`'s

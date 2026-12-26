@@ -177,8 +177,7 @@ HAS_REVIEW=$([ -f "docs/design/phases/${PHASE}/DESIGN_REVIEW.md" ] && echo true 
 
 ### Required reads — ALL design agents load these before producing output
 
-`python3 .claude/hooks/sdlc-graph.py brief --phase ${PHASE} --agents ux_designer` (or `design_quality_reviewer`) writes most of
-this list into one file; copy its `BRIEF` line into the prompt.
+Each agent gets most of this list as one brief when it starts (`agent-brief.py` hook).
 - `docs/PROJECT_FACTS.md` — ground truth (item 0, above)
 - `docs/DECISIONS.md` — settled decisions (item 0b, above)
 - `docs/design/phases/${PHASE}/specs/data-contracts.md` — **typed response shapes for every endpoint. Source of truth for API bindings.**

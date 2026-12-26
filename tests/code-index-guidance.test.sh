@@ -31,4 +31,40 @@ for c in diagnose:flow hotfix:impact review:consumers; do
 done
 for c in consumers impact flow; do ok "sdlc-graph.py has $c" 'python3 .claude/hooks/sdlc-graph.py '"$c"' --help >/dev/null'; done
 ok "\`find\` stays off by default" '! grep -rn "sdlc-graph.py find" .claude/agents .claude/skills/core/agent-common.md'
+# every agent is either given a brief or listed with the reason it needs none
+ok "every agent and template is classified: brief or no brief" 'python3 - <<"PY"
+import glob, importlib.util, os, sys
+s = importlib.util.spec_from_file_location("g", ".claude/hooks/sdlc-graph.py"); g = importlib.util.module_from_spec(s); s.loader.exec_module(g)
+names = {os.path.basename(f).split(".")[0] for f in glob.glob(".claude/agents/core/*.md") + glob.glob(".claude/agents/templates/*.tmpl")}
+known = set(g.BRIEF_PARTS) | set(g.NO_BRIEF)
+print("  unclassified:", sorted(names - known), "gone:", sorted(known - names), "both:", sorted(set(g.BRIEF_PARTS) & set(g.NO_BRIEF)))
+sys.exit(names != known or bool(set(g.BRIEF_PARTS) & set(g.NO_BRIEF)))
+PY'
+B="$W/b"; mkdir -p "$B/.claude/hooks" "$B/docs/design/phases/1/specs" "$B/agent_state/phases/1"; cp .claude/hooks/*.py "$B/.claude/hooks/"
+printf '# BRD\n\n### FR-001: One\n- Phase: 1\nalpha\n' > "$B/docs/BRD.md"; printf '# Plan\n\nbeta\n' > "$B/docs/design/phases/1/phase_context.md"
+hook() { printf '{"hook_event_name":"SubagentStart","agent_type":"%s"}' "$1" | CLAUDE_PROJECT_DIR="$B" python3 "$B/.claude/hooks/agent-brief.py"; }
+ok "brief hook: a phase agent is pointed to its brief" 'hook unit_test_agent | jq -e ".hookSpecificOutput.additionalContext | test(\"briefs/phase-1/unit_test_agent.md\")" >/dev/null && grep -q beta "$B/agent_state/graph/briefs/phase-1/unit_test_agent.md"'
+ok "brief hook: other agents get nothing" '[ -z "$(hook general-purpose; hook brd_writer; hook Explore)" ]'
+ok "brief hook: twelve agents starting together all get one" '
+  for a in unit_test_agent ui_test_agent code_reviewer_I code_reviewer_II security_reviewer spec_impl_reconciler dependency_scanner acceptance_test_agent ui_standards_auditor accessibility_auditor code_quality_verifier test_runner; do hook $a > "$W/h.$a" & done; wait
+  [ "$(cat "$W"/h.* | grep -c "BRIEF ")" = 12 ] && [ ! -e "$B/agent_state/graph/briefs-errors.log" ]'
+mkdir -p "$B/agent_state/autonomous"; echo "{\"active\":true,\"status\":\"running\",\"phase\":1,\"next_step\":\"accept\"}" > "$B/agent_state/autonomous/run.json"
+ok "brief hook: none while /accept covers every phase" '[ -z "$(hook acceptance_test_agent)" ]'
+rm "$B/agent_state/autonomous/run.json"; touch "$B/agent_state/phases/1/gate.passed"
+ok "brief hook: none when no phase is open" '[ -z "$(hook unit_test_agent)" ]'
+# the usage checker, on made-up session logs
+L="$W/logs/s1/subagents"; mkdir -p "$L"; BF="agent_state/graph/briefs/phase-1/unit_test_agent.md"
+log() { python3 - "$@" <<"PY"
+import json, sys
+out, second = sys.argv[1], sys.argv[2]; bf = "agent_state/graph/briefs/phase-1/unit_test_agent.md"
+u = lambda i, c: json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z", "message": {"id": i, "usage": {"input_tokens": 9}, "content": [{"type": "tool_use", "id": i, "name": "Bash", "input": {"command": c}}]}})
+r = lambda i, t: json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": i, "content": t}]}})
+open(out, "w").write("\n".join([json.dumps({"attachment": "BRIEF unit_test_agent: " + bf})] + ([u("a", "cat " + bf), r("a", "## docs/BRD.md\n")] if second != "unread" else []) + [u("b", second), r("b", "x")]))
+PY
+echo "{\"agentType\":\"unit_test_agent\"}" > "${1%.jsonl}.meta.json"; }
+use() { python3 scripts/index-usage.py "$B" --logs "$W/logs"; }
+log "$L/agent-1.jsonl" "ls src"; ok "index-usage: brief read, nothing re-read → ok" 'use >/dev/null'
+log "$L/agent-1.jsonl" unread; ok "index-usage: brief not read → problem" '! use > "$W/u" && grep -q "brief not read" "$W/u"'
+head -c 20000 /dev/zero | tr "\0" x >> "$B/docs/BRD.md"; log "$L/agent-1.jsonl" "cd $B; cat docs/BRD.md"
+ok "index-usage: a document from the brief read again → problem" '! use > "$W/u" && grep -q "re-read docs/BRD.md" "$W/u"'
 echo; echo "code-index-guidance: $((n-fail))/$n passed"; [ "$fail" -eq 0 ]
