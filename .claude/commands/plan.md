@@ -338,7 +338,7 @@ type CreateUserResponse = {
 
 **Agent:** `ux_designer`
 **Run when:** `docs/IMPLEMENTATION_GUIDELINES.md` shows `frontend.enabled = true` AND phase scope includes UI screens
-**Depends on:** Step 2b (data-contracts.md must exist before UI specs)
+**Depends on:** Step 2b (data-contracts.md must exist before UI specs), except in a phase with no HTTP API (§Schedule)
 
 Reads: ALL Step 0 context + `data-contracts.md` + page archetypes from `~/.claude/skills/ui/archetypes/`
 
@@ -414,6 +414,24 @@ in the gated TC inventory. Before this step existed, threat-model tests reached 
 
 ---
 
+## Schedule for Steps 2 to 4
+
+Before each batch run `python3 .claude/hooks/sdlc-graph.py brief --phase ${PHASE} --agents <role>,<role>,…` and copy
+each printed `BRIEF` line into that agent's prompt; it replaces the "Agent Context Protocol" reading. The same goes for
+`project_planner` in Step 1.
+
+Every step runs. Start each when its inputs exist, one message per batch:
+1. Step 2: all `spec_writer`s together, one per component. When the phase has no HTTP API, `/design`'s
+   `ux_designer` starts in the same message: it binds to the requirements and accessible names, and Step 4 checks
+   it against the contracts. Otherwise it starts once Step 2b has written `data-contracts.md`.
+2. Step 3b when it applies, with the security merge.
+3. **All checks together, on the same finished documents:** `spec_verifier` (4), `brd_spec_reconciler` (4a),
+   `plan_goal_verifier` (4b), `adr_agent` (4c) and `design_quality_reviewer` (the `/design` gate).
+4. One fix round: each document's writer gets all findings on it at once. Then re-run only the checks that
+   blocked, together.
+
+---
+
 ## Step 4 — Spec Verification
 
 **Agent:** `spec_verifier`
@@ -448,8 +466,7 @@ Writes `docs/design/phases/${PHASE}/VERIFICATION_REPORT.md`.
 ## Step 4a — Reconciliation Point B: BRD ↔ Specs
 
 **Agent:** `brd_spec_reconciler`
-**Runs after:** Step 4 (spec_verifier complete)
-**Parallelization:** Can start on backend specs as soon as Step 2 finishes. Adds UI spec checks when Step 3 completes.
+**Runs with:** Step 4, on the finished backend and UI specs
 
 Validates both directions:
 - **Forward:** BRD FR-* requirements assigned to this phase with no spec coverage
@@ -471,8 +488,8 @@ If INVENTED behaviors: surface to user — may be valid technical decisions or m
 ## Step 4b — Goal-Backward Plan Check
 
 **Agent:** `plan_goal_verifier`
-**Runs after:** Step 4a (brd_spec_reconciler complete)
-**Runs before:** Step 4c (ADRs) and Step 4d (future phase sketches)
+**Runs with:** Steps 4 and 4a. It judges the plan itself and doesn't need their reports.
+**Runs before:** Step 4d (future phase sketches)
 
 Performs goal-backward verification: starting from the phase goal, traces backward through specs → components → contracts to verify the plan will achieve its stated objective.
 

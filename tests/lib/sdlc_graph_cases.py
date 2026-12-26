@@ -659,6 +659,29 @@ check("Q10", True, "TC-SEC-REG-001" not in json.dumps(orph["tests_naming_undefin
 rc, imp = sgj(A, "impact", "api/orders.go")
 check("Q11", True, "GET /api/orders" in imp["endpoints"] and "api/orders_test.go" in imp["tests_to_run"], "impact file: endpoints + tests to run")
 write(A, "api/orders.go", open(os.path.join(A, "api/orders.go")).read().replace("func (h *Handler) ListOrders() {}", "func (h *Handler) ListOrders() { _ = 1 }"))
+rc, out, _ = sg(A, "brief", "--phase", "2", "--agents", "unit_test_agent,spec_verifier,code_reviewer_I")
+bf = {r: open(os.path.join(A, "agent_state/phases/2/briefs", r + ".md")).read() for r in ("unit_test_agent", "spec_verifier", "code_reviewer_I")}
+check("BR1", True, rc == 0 and len(re.findall(r"^BRIEF \w+: agent_state/phases/2/briefs/", out, re.M)) == 3, "brief: one file and one BRIEF line per agent")
+specs2 = [f for f in os.listdir(os.path.join(A, "docs/design/phases/2/specs")) if f.endswith(".md")]
+check("BR2", True, all(f in bf["spec_verifier"] for f in specs2), "brief: a spec reviewer gets every spec of the phase")
+src = {}
+good = True
+for m in re.finditer(r"^## (docs/\S+\.md).*?$(.*?)(?=^## |\Z)", bf["spec_verifier"], re.M | re.S):
+    ls = open(os.path.join(A, m.group(1)), encoding="utf-8").read().split("\n")
+    for n, txt in re.findall(r"^(\d+)\| (.*)$", m.group(2), re.M):
+        good = good and ls[int(n) - 1] == txt
+check("BR3", True, good and "| " in bf["spec_verifier"], "brief: every line carries its own source line number")
+rc, _, err = sg(A, "brief", "--phase", "2", "--agents", "../x")
+check("BR4", True, not os.path.exists(os.path.join(A, "agent_state/phases/2/x.md")) , "brief: a name that isn't an agent writes nothing")
+BB = os.path.join(W, "briefproj"); os.makedirs(os.path.join(BB, "docs/design/phases/1/specs"))
+open(os.path.join(BB, "docs/BRD.md"), "w").write("# BRD\n\n## 4. Functional\n\n### FR-001: One (MUST)\n- Phase: 1\nalpha text\n\n### FR-002: Two (MUST)\n- Phase: 2\nbeta text\n\n## 5. NFR\n\n### NFR-SEC-001: Safe\ngamma text\n")
+open(os.path.join(BB, "docs/design/phases/1/specs/home.wireframe.md"), "w").write("# Home\n\n## Layout\nlayout text\n\n## States\nstate text\n")
+subprocess.run(["git", "init", "-q", BB])
+rc, out, _ = sg(BB, "brief", "--phase", "1", "--agents", "project_planner,ui_developer")
+pp = open(os.path.join(BB, "agent_state/phases/1/briefs/project_planner.md")).read()
+ud = open(os.path.join(BB, "agent_state/phases/1/briefs/ui_developer.md")).read()
+check("BR5", True, "alpha text" in pp and "gamma text" in pp and "beta text" not in pp and "FR-002" in pp, "brief: this phase's and shared requirements in, other phases' named but left out")
+check("BR6", True, "layout text" in ud, "brief: a UI builder gets the wireframe")
 rc, dc = sgj(A, "diff-context", "--base", "HEAD", "--phase", "2")
 check("Q12", True, any(s["symbol"] == "Handler.ListOrders" and "GET /api/orders" in s["endpoints"] for s in dc["changed_symbols"]),
       "diff-context: changed symbol span + the endpoint it serves")

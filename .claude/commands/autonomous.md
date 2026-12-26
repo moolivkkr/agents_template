@@ -174,21 +174,6 @@ If ANY critical check fails: **STOP** with specific fix instructions. Don't wast
 
 ---
 
-## Step 0b — Choose the track
-
-A small, clear, low-risk phase doesn't need the documents and reviewers below. Decide with `/direct` step 1
-(Skill `startup:direct`), before anything is written:
-
-- **`TRACK: direct`:** follow `/direct --auto --phase=N` for every phase in turn, and skip Steps 1 to 5 of this
-  file. Its checkpoint is the one human checkpoint. The rules above on `run.json`, sub-commands and supervised runs
-  still apply, with these step ids per phase: `frame` → `checkpoint` (phase 1 only) → `build` → `check` → `gate`.
-  Choose the track again at the start of each phase. After the last phase: `python3 .claude/hooks/direct-track.py verify
-  --phase <last>` covers every phase's requirements, so go straight to Step 7 instead of `/accept`.
-- **`TRACK: full`** (exit 2): continue with Step 1. A direct phase that turns out risky moves here as `/direct`
-  step 6 says.
-
----
-
 ## Step 1 — Initialize (`/init --auto`)
 
 **Skip if:** `--skip_init` flag AND `docs/BRD.md` + `docs/IMPLEMENTATION_GUIDELINES.md` exist
@@ -225,6 +210,8 @@ Produces: `agent_state/codebase/` (tech-stack.md, architecture.md, quality.md, c
 
 ### Step 2a — Discuss Phase 1 (`/discuss --auto --phase=1`)
 
+If `/init` already ran `phase_assumptions_analyzer` for phase 1 (its Step 2b), use that result and start at `/discuss` Step 2.
+
 Surface assumptions and research decisions BEFORE planning:
 - `phase_assumptions_analyzer` reads BRD + codebase state → structured assumptions with evidence levels
 - `decision_researcher` investigates each MEDIUM/LOW confidence assumption (parallel, one per question)
@@ -251,7 +238,10 @@ Run `/plan` with auto scope assignment:
 
 ### Step 2c — UI Design Contract (UI / mobile phases) — AFTER /plan
 
-**Runs after `/plan`, never before.** `/design` hard-stops without `PHASE_PLAN.md` and
+**Already done inside `/plan`** (its Steps 3 and 4 run `/design` and the design gate with the other checks): when
+`DESIGN_REVIEW.md` exists for this phase's wireframes, record the checkpoint and go on.
+
+**Otherwise it runs after `/plan`, never before.** `/design` hard-stops without `PHASE_PLAN.md` and
 `specs/data-contracts.md`, and only `/plan` produces them. The old order (design, then plan)
 failed every UI phase with "run /plan first".
 
@@ -705,7 +695,7 @@ RESUME_STEP=$(jq -r '.next_step' "$RUN")
 tmp=$(mktemp); jq --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '.active=true | .status="running" | .session_id=null | .updated=$now | del(.nudges,.last_nudged_update,.last_progress_fp,.stalled_reason,.reason)' "$RUN" > "$tmp" && mv "$tmp" "$RUN"
 ```
 
-**Step ids** (full track; Step 0b lists the direct ones) (`step` = last completed, `next_step` = what runs next):
+**Step ids** (`step` = last completed, `next_step` = what runs next):
 `preflight` → `init` → `map` → `discuss` → `plan` → `design` → `checkpoint` → `develop` →
 (per phase N ≥ 2: `map` → `discuss` → `plan` → `design` → [`checkpoint`] → `develop` → `verify`) →
 `deploy` → `accept` → `report`. Resuming at `checkpoint` re-presents the review, and never assumes

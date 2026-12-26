@@ -27,6 +27,9 @@ Usage: sdlc-graph.py [--root DIR] [--graph-dir DIR] [--json] [--max-tokens N] [-
                                          Test roles get their tier's rows; developers, verifiers, auditors and
                                          spec_impl_reconciler get a role profile (PROFILE_ROLES): the spec
                                          sections their job needs + every skipped span, and role inventories
+  brief --agents A,B --phase N           writes one file per agent (agent_state/phases/N/briefs/<agent>.md) with the TEXT it
+                                         needs: facts, decisions, this phase's requirements, its spec sections,
+                                         its work list or changes. Run it just before you start the agents
   diff-context [--base SHA] [--phase N]  changed symbols (spans) since SHA (default: the phase's base_sha),
                                          and the endpoints, tables, TCs, FRs and spec sections they touch
   impact <file|symbol>                   reverse closure: callers/importers → endpoints → screens →
@@ -2913,6 +2916,156 @@ def cmd_context(g, a):
     return out
 
 
+# ── brief: one file per agent with the text it needs, so nobody reads whole documents to find their part ──
+# Parts: ctx = phase_context.md; req = this phase's requirements from the BRD; plan, disc, guide = whole files; spans = the
+# role's own spec sections (context); specs / contracts / screens = whole spec files of that kind; diff = changed symbols.
+BRIEF_PARTS = {
+    "phase_assumptions_analyzer": "req guide", "decision_researcher": "req", "project_planner": "req guide disc",
+    "threat_model_agent": "ctx specs", "spec_writer": "ctx plan disc", "ux_designer": "ctx disc contracts",
+    "spec_verifier": "req plan specs", "brd_spec_reconciler": "req plan disc specs", "plan_goal_verifier": "req plan specs",
+    "design_quality_reviewer": "req contracts screens", "adr_agent": "plan specs",
+    "backend_audit_agent": "ctx spans", "ui_audit_agent": "ctx spans",
+    "code_reviewer_I": "req specs diff", "code_reviewer_II": "guide plan contracts diff", "security_reviewer": "ctx contracts diff",
+    "breaking_change_reviewer": "plan contracts diff", "acceptance_test_agent": "req spans", "e2e_orchestrator": "spans",
+    "spec_impl_reconciler": "req spans", "spec_test_reconciler": "plan", "dependency_scanner": "guide", "test_runner": "",
+    "accessibility_auditor": "spans", "ui_standards_auditor": "spans", "code_quality_verifier": "spans",
+    "tenant_isolation_verifier": "spans", "migration_safety_reviewer": "spans", "reliability_agent": "ctx diff",
+    "performance_agent": "ctx spans", "system_test_agent": "plan spans",
+}
+BRIEF_PART_CHARS = 72000                                 # the Read tool takes about 25k tokens a call
+
+
+def brief_lines(g, rel, s, e):
+    """Lines s-e of a document with their own line numbers, so findings can cite the source."""
+    ls = doc_lines(g, rel)
+    return "\n".join(f"{n}| {ls[n - 1]}" for n in range(s, min(e, len(ls)) + 1))
+
+
+def brief_requirements(g, phase):
+    """[(start, end)] of docs/BRD.md for this phase + the IDs left out. The whole file when sections can't be told apart."""
+    rel = "docs/BRD.md"
+    ls = doc_lines(g, rel)
+    heads = [(n, len(m.group(1)), m.group(2)) for n, l in enumerate(ls, 1) for m in [re.match(r"^(#{1,6})\s+(.*)$", l)] if m]
+    mine = {e["src"][4:] for e in g.edges("rel='assigned_to' AND dst=?", f"phase:{phase}")}
+    drop, left = [], []
+    for k, (n, lv, title) in enumerate(heads):
+        m = re.match(r"\W*((?:FR|NFR)-[A-Z0-9-]*\d+)\b", title)
+        if not m:
+            continue
+        end = next((x[0] - 1 for x in heads[k + 1:] if x[1] <= lv), len(ls))
+        ph = re.search(r"^[-*\s]*\**Phase\**\s*:?\**\s*:?\s*(\d+)", "\n".join(ls[n:end]), re.M | re.I)
+        if m.group(1) in mine or not (mine or ph) or (ph and int(ph.group(1)) == phase):
+            continue
+        if ph is None and not m.group(1).startswith("FR"):
+            continue                                       # an NFR with no phase applies to every phase
+        drop.append((n, end)); left.append(m.group(1))
+    keep, at = [], 1
+    for s, e in drop:
+        if s > at:
+            keep.append((at, s - 1))
+        at = e + 1
+    if at <= len(ls):
+        keep.append((at, len(ls)))
+    return keep, left
+
+
+def write_brief(g, a, phase, role):
+    P = f"docs/design/phases/{phase}"
+    parts = BRIEF_PARTS.get(role, "ctx spans" if role in ROLE_TIERS or role in PROFILE_ROLES or role in DEV_ROLES else "ctx").split()
+    have = lambda rel: os.path.exists(os.path.join(g.root, rel))
+    body, inc = [], []
+
+    def add(rel, spans=None):
+        if not have(rel) or rel in [i[0] for i in inc]:
+            return
+        n = len(doc_lines(g, rel))
+        spans = [(s, min(e, n)) for s, e in (spans or [(1, n)]) if s <= n]
+        inc.append((rel, spans == [(1, n)]))
+        body.append(f"## {rel}" + ("" if spans == [(1, n)] else " (lines " + ", ".join(f"{s}-{e}" for s, e in spans) + ")")
+                    + "\n\n" + "\n…\n".join(brief_lines(g, rel, s, e) for s, e in spans))
+    for rel in ("docs/PROJECT_FACTS.md", "docs/DECISIONS.md"):
+        add(rel)
+    left = []
+    specs = [d["file"] for d in g.nodes("kind IN ('spec','screen_spec') AND phase=? ORDER BY file", phase) if d["file"].endswith(".md")]
+    for x in parts:
+        if x == "ctx":
+            add(f"{P}/phase_context.md")
+        elif x == "plan":
+            add(f"{P}/PHASE_PLAN.md")
+        elif x == "guide":
+            add("docs/IMPLEMENTATION_GUIDELINES.md")
+        elif x == "disc":
+            add(f"agent_state/phases/{phase}/DISCUSSION.md"); add(f"agent_state/phases/{phase}/open_questions.md")
+        elif x == "req" and have("docs/BRD.md"):
+            spans, left = brief_requirements(g, phase)
+            add("docs/BRD.md", spans)
+        elif x == "specs":
+            for f in specs:
+                add(f)
+        elif x == "contracts":
+            for f in [f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md"]:
+                add(f)
+        elif x == "screens":
+            for f in specs:
+                if "wireframe" in f:
+                    add(f)
+        elif x in ("spans", "diff"):
+            c = argparse.Namespace(**{**vars(a), "agent": role, "phase": str(phase), "base": None})
+            res = cmd_diff_context(g, c) if x == "diff" else cmd_context(g, c)
+            for key in [k for k in res if k.startswith("spec_sections_to_read")]:
+                rows = res.pop(key)
+                for r in rows:
+                    w = r["where"] if isinstance(r, dict) else r
+                    m = re.match(r"([^\s:]+)(?::\s*([\d\-, ]+))?", w)
+                    if m:
+                        sp = [tuple(map(int, y.split("-"))) for y in re.findall(r"\d+-\d+", m.group(2) or "")]
+                        prev = next((b for b in range(len(inc)) if inc[b][0] == m.group(1)), None)
+                        if prev is None:
+                            add(m.group(1), sorted(set(sp)) or None)
+                        elif not inc[prev][1]:             # more sections of a file already in the brief
+                            body[prev] += "\n…\n" + "\n…\n".join(brief_lines(g, m.group(1), s, e) for s, e in sp)
+            for k in ("read_first", "note", "whole_specs_dir_tokens", "spec_sections_tokens"):
+                res.pop(k, None)
+            body.append(f"## Your {'changes to review' if x == 'diff' else 'work list'} (from the project index)\n\n" + fit(cap_lists(res, a.limit), 20000, render))
+            inc.append((f"({x})", True))
+    note = [f"# Brief: {role}, phase {phase}", "",
+            "Made from the project's documents just before you started. It replaces reading them. The number before each line is its "
+            "line in the source file: cite that file and line, not this one. Open a source only for a part that is left out "
+            "here and that your work needs."]
+    if left:
+        note.append(f"Left out of docs/BRD.md, other phases' requirements: {', '.join(left)}.")
+    whole = sorted(set(specs) - {i[0] for i in inc})
+    if whole:
+        note.append("Specs not included: " + ", ".join(whole) + ".")
+    chunks, cur = [], "\n".join(note)
+    for b in body:
+        while len(cur) + len(b) > BRIEF_PART_CHARS:
+            room = BRIEF_PART_CHARS - len(cur)
+            cut = b.rfind("\n", 0, room) if room > 4000 else -1
+            if cut > 0:
+                cur, b = cur + "\n\n" + b[:cut], b[cut + 1:]
+            chunks.append(cur); cur = "(continued)"
+        cur += "\n\n" + b
+    chunks.append(cur)
+    d = os.path.join(g.root, "agent_state", "phases", str(phase), "briefs")
+    os.makedirs(d, exist_ok=True)
+    paths = []
+    for k, c in enumerate(chunks, 1):
+        rel = f"agent_state/phases/{phase}/briefs/{role}{'' if k == 1 else f'-{k}'}.md"
+        with open(os.path.join(g.root, rel), "w", encoding="utf-8") as f:
+            f.write(c + "\n")
+        paths.append(rel)
+    return f"BRIEF {role}: {' '.join(paths)} (~{sum(map(len, chunks)) // 4:,} tokens)"
+
+
+def cmd_brief(g, a):
+    roles = [r for r in re.split(r"[,\s]+", a.agents) if r]
+    bad = [r for r in roles if not re.fullmatch(r"[A-Za-z0-9_]+", r)]
+    if bad:
+        return {"_line": f"sdlc-graph: not an agent name: {bad[0]}", "_rc": 2}
+    return {"_line": "\n".join(write_brief(g, a, int(a.phase), r) for r in roles)}
+
+
 def changed_since(g, base):
     """{file: [(start, end)]} of changed line ranges in the NEW file since base (committed + working tree)."""
     diff = git(g.root, "diff", "--unified=0", "--no-color", base, "--", ".", ":(exclude)agent_state", ":(exclude)docs/design/stitch")
@@ -4815,6 +4968,7 @@ def main(argv=None):
     t.add_argument("--spec-only", action="store_true", help="write {id: priority} (incl. range-defined IDs) to --out")
     t.add_argument("--out", help="write the full inventory JSON (tc-inventory.py's shape) here; exit 1 unless PASS")
     c = sub("context"); c.add_argument("--agent", required=True); c.add_argument("--phase", required=True)
+    c = sub("brief"); c.add_argument("--agents", required=True, help="comma-separated roles"); c.add_argument("--phase", required=True)
     d = sub("diff-context"); d.add_argument("--base"); d.add_argument("--phase")
     i = sub("impact"); i.add_argument("target")
     i = sub("flow"); i.add_argument("target")
@@ -4875,7 +5029,7 @@ def main(argv=None):
     except (sqlite3.Error, OSError) as e:
         print(f"sdlc-graph: GRAPH UNAVAILABLE ({e}) — fall back to the pre-graph procedure and say so", file=sys.stderr)
         return 4
-    fn = {"stats": cmd_stats, "tc": cmd_tc, "context": cmd_context, "diff-context": cmd_diff_context, "impact": cmd_impact, "flow": cmd_flow,
+    fn = {"stats": cmd_stats, "tc": cmd_tc, "context": cmd_context, "brief": cmd_brief, "diff-context": cmd_diff_context, "impact": cmd_impact, "flow": cmd_flow,
           "consumers": cmd_consumers, "trace": cmd_trace, "orphans": cmd_orphans, "unlocked": cmd_unlocked,
           "gate": cmd_gate, "repomap": cmd_repomap, "warnings": cmd_warnings, "find": cmd_find, "status": cmd_status}[a.cmd]
     if a.cmd in ("tc", "gate") and a.diff_base is not None and not a.diff_base.strip():

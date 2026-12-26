@@ -13,6 +13,8 @@ arguments:
 
 # /direct: one small phase, start to finish
 
+**Only when the owner asks for it by name.** This path merges the reviews into one and leaves out the two-way requirement ↔ spec ↔ code reconciliation and the separate acceptance agent. `/autonomous` never chooses it.
+
 **Each fact is written once.** The brief in `requirements/` stays the requirement; documents here number it, decide what it leaves open, and point to it. Don't restate it.
 
 ```
@@ -42,7 +44,7 @@ Write these in one go, then commit:
 - **`docs/IMPLEMENTATION_GUIDELINES.md`** (first phase only): the owner's guidelines as given, plus exact versions and the "Commands and versions" tables of `~/.claude/skills/core/commands-and-versions.md`, including lint rules that enforce the constraints. Then `python3 .claude/hooks/commands-table.py docs/IMPLEMENTATION_GUIDELINES.md --out agent_state/config/verify-commands.json`.
 - **`docs/phases/phase-$PHASE.md`**, at most 600 words: the first working feature; decisions; the interfaces between parts; edge cases the brief implies but doesn't say. No test list, no copied requirements.
 
-**Checkpoint, before phase 1 only.** Show the owner the decisions that change what they get, what stays unproven, and the track with its one combined review. Wait for the answer. Under `/autonomous`, set `run.json` to `awaiting_human` with `next_step: "build"`. "Go" approves this plan. It approves no failed check and no security finding.
+**Checkpoint, before phase 1 only.** Show the owner the decisions that change what they get, what stays unproven, and the track with its one combined review. Wait for the answer. In a supervised run, set `run.json` to `awaiting_human` with `next_step: "build"`. "Go" approves this plan. It approves no failed check and no security finding.
 
 ## 3. Build
 
@@ -51,7 +53,7 @@ Spawn `phase_builder` with the phase number and `BUDGET: tool_calls=120 minutes=
 ## 4. Check, two things at once
 
 In one message:
-- `python3 .claude/hooks/direct-track.py verify --phase $PHASE`, in the background. It re-runs every command and checks that each requirement has a passing test named with it.
+- `python3 .claude/hooks/direct-track.py verify --phase $PHASE`, in the background. It re-runs every command, checks that each requirement has a passing test named with it, and scans for secrets (gitleaks), insecure code (semgrep) and vulnerable packages.
 - `phase_reviewer`, with `BUDGET: tool_calls=80 minutes=30`.
 
 **Fixes.** Send all BLOCKING findings and failures, plus the warnings worth fixing now, to the same `phase_builder` in one message. Then repeat both checks; the reviewer looks only at what changed. At most three rounds, then pause and tell the owner what still fails. Log the other warnings in the manifest's `known_issues`.

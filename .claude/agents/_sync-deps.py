@@ -34,8 +34,7 @@ RENAMES = {
 OVERRIDES = {
     # Track B acceptance runs IN PARALLEL with Track A reviewers; its real prerequisite is the Wave 3
     # e2e tier + the Wave 3.5 deploy. It reads reviewer reports only if present.
-    "acceptance_test_agent": {"upstream_remove": ["code_reviewer_II", "security_reviewer"],
-                              "upstream_add": ["e2e_orchestrator"],
+    "acceptance_test_agent": {"upstream_remove": ["code_reviewer_II", "security_reviewer", "e2e_orchestrator"],
                               "runs_after_add": ["code_reviewer_II", "security_reviewer"]},
     # code_reviewer_I and _II run in parallel in Track A and don't read each other's reports; runs_after only orders /review.
     "code_reviewer_II": {"upstream_remove": ["code_reviewer_I"], "runs_after_add": ["code_reviewer_I"]},

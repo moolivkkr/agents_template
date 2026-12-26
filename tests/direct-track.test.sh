@@ -7,6 +7,9 @@ ok()  { echo "  ✓ $1"; PASS=$((PASS+1)); }
 bad() { echo "  ✗ FAIL: $1"; FAIL=$((FAIL+1)); [ -z "${OUT:-}" ] || printf '%s\n' "$OUT" | tail -12 | sed 's/^/      /'; }
 is()  { [ "$2" = "$3" ] && { [ -z "${4:-}" ] || printf '%s' "$OUT" | grep -qF -- "$4"; } && ok "$1" || bad "$1 (exit $3, want $2${4:+, text: $4})"; }
 SAFE='{"sign_in":false,"secrets":false,"customer_data":false,"payments":false,"database":false,"infrastructure":false,"public_contract":false,"unclear_scope":false}'
+# stand-ins for the scanners: clean unless the test sets SCAN_FAIL
+mkdir -p "$T/bin"; for t in gitleaks semgrep npm; do printf '#!/bin/bash\n[ "${SCAN_FAIL:-}" = %s ] && { echo "%s found something"; exit 1; }; exit 0\n' "$t" "$t" > "$T/bin/$t"; chmod +x "$T/bin/$t"; done
+export PATH="$T/bin:$PATH"
 dt() { OUT="$(cd "$D" && CLAUDE_PROJECT_DIR="$D" python3 "$H/direct-track.py" "$@" 2>&1)"; RC=$?; }
 gate() { OUT="$(CLAUDE_PROJECT_DIR="$D" bash "$H/verify-gate.sh" 1 2>&1)"; RC=$?; }
 ci() { git -C "$D" add -A; git -C "$D" -c user.name=t -c user.email=t@t commit -qm "$1"; }
@@ -46,6 +49,12 @@ proj failing; echo '<testsuite><testcase name="FR-101 adds"/><testcase name="x">
 proj broken; jq '.commands.lint="echo lint broke; exit 4"' "$D/agent_state/config/verify-commands.json" > "$D/c" && mv "$D/c" "$D/agent_state/config/verify-commands.json"; dt verify --phase 1; is "a failing command fails, with its output" 2 "$RC" "lint broke"
 proj notests; jq 'del(.commands["test:unit"])' "$D/agent_state/config/verify-commands.json" > "$D/c" && mv "$D/c" "$D/agent_state/config/verify-commands.json"; dt verify --phase 1; is "no test command fails" 2 "$RC" "no test command ran"
 
+echo "── security scans"
+proj scans; echo '{}' > "$D/package-lock.json"; ci lock
+for t in gitleaks semgrep npm; do export SCAN_FAIL=$t; dt verify --phase 1; is "$t finding → fail" 2 "$RC" "$t found something"; done; unset SCAN_FAIL
+dt verify --phase 1; is "clean scans → pass" 0 "$RC"
+jq -e '.scans|length==3 and all(.=="PASS")' "$D/agent_state/phases/1/reports/direct_verify.json" >/dev/null && ok "each scan is recorded" || bad "scans not recorded"
+printf '#!/bin/bash\nexit 127\n' > "$T/bin/semgrep"; dt verify --phase 1; is "a scanner that can't run → fail, not a clean scan" 2 "$RC" "FAIL scan:code"; printf '#!/bin/bash\nexit 0\n' > "$T/bin/semgrep"
 echo "── gate"
 finish() { dt verify --phase 1; review "$@"; log phase_reviewer '"agent_state/phases/1/reports/phase_review.md"'; }
 D="$T/ok"; finish; gate; is "small safe phase passes with one reviewer" 0 "$RC"

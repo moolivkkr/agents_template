@@ -133,6 +133,7 @@ def agent_mentions(text):
 # Wave each roster agent runs in under /develop-orchestrator (the canonical executor). A hard
 # `upstream` edge between two of these must point to a STRICTLY earlier wave — same-wave agents run
 # in parallel, so a same-wave "hard dependency" is a lie the orchestrator never honours.
+# Most reviewers start beside the test writers (develop-orchestrator §Schedule), so they count as wave 3.
 WAVE = {
     "backend_audit_agent": 1, "ui_audit_agent": 1,
     # Wave 2A is sequenced (develop-orchestrator 2A.1–2A.5), so its steps get sub-wave numbers.
@@ -141,10 +142,10 @@ WAVE = {
     "solution_selector": 2.5, "phase_builder": 2,
     "unit_test_agent": 3, "integration_test_agent": 3, "ui_test_agent": 3, "mobile_test_agent": 3,
     "e2e_orchestrator": 3.2, "mobile_e2e_orchestrator": 3.2, "test_runner": 3.4,
-    "code_reviewer_I": 4, "code_reviewer_II": 4, "security_reviewer": 4, "tenant_isolation_verifier": 4,
-    "dependency_scanner": 4, "code_quality_verifier": 4, "accessibility_auditor": 4,
-    "mobile_platform_auditor": 4, "ui_standards_auditor": 4, "migration_safety_reviewer": 4, "breaking_change_reviewer": 4,
-    "spec_impl_reconciler": 4, "spec_test_reconciler": 4, "acceptance_test_agent": 4, "phase_reviewer": 4,
+    "code_reviewer_I": 3, "code_reviewer_II": 3, "security_reviewer": 3, "tenant_isolation_verifier": 3,
+    "dependency_scanner": 3, "code_quality_verifier": 4, "accessibility_auditor": 3,
+    "mobile_platform_auditor": 4, "ui_standards_auditor": 3, "migration_safety_reviewer": 3, "breaking_change_reviewer": 3,
+    "spec_impl_reconciler": 3, "spec_test_reconciler": 4, "acceptance_test_agent": 3, "phase_reviewer": 4,
 }
 
 findings = {k: [] for k in ("REPORT_NAME", "IO_UNPRODUCED", "WAVE_ORDER", "DANGLING_AGENT", "DANGLING_SKILL", "ASYMMETRIC", "ORPHAN_AGENT", "ORPHAN_SKILL", "NO_SKILLS", "YAML_ERROR")}

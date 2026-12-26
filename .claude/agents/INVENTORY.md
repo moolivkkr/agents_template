@@ -28,7 +28,7 @@ Complete index of all agents in the SDLC pipeline.
 | Verify specs are complete | `spec_verifier` | `/plan` |
 | Validate BRD matches specs | `brd_spec_reconciler` | `/plan` (after spec_verifier) |
 | Generate architecture diagrams | `architecture_orchestrator` | `/init` (after guidelines) |
-| Build a small, low-risk phase | `phase_builder` | `/direct` |
+| Build a small, low-risk phase, when asked | `phase_builder` | `/direct` |
 | Review a small, low-risk phase | `phase_reviewer` | `/direct` |
 | Write backend code | `backend_developer` | `/develop` |
 | Write API layer code | `api_developer` | `/develop` |

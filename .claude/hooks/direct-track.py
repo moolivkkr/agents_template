@@ -2,7 +2,8 @@
 """direct-track.py: the deterministic half of the Direct track (/direct): small, low-risk phases.
 
   start  --phase N --answers JSON --why TEXT   decide the track; writes track.json, roster.json, base_sha
-  verify --phase N                             re-run every test command, check each requirement has a passing test
+  verify --phase N                             re-run every test command, check each requirement has a passing test,
+                                               and scan for secrets, insecure code and vulnerable packages
   allow  --phase N                             gate check: is this phase still allowed on the Direct track?
 
 Direct replaces the full review floor with one reviewer, so the permission is not the model's to give:
@@ -177,13 +178,35 @@ def requirements(phase):
     return rows
 
 
+AUDITS = [("package-lock.json", "npm audit --audit-level=high"), ("pnpm-lock.yaml", "pnpm audit --audit-level=high"),
+          ("yarn.lock", "yarn npm audit --severity high"), ("go.sum", "govulncheck ./..."), ("Cargo.lock", "cargo audit"),
+          ("requirements.txt", "pip-audit -r requirements.txt"), ("uv.lock", "pip-audit"), ("poetry.lock", "pip-audit")]
+
+
+def scans(d, base):
+    """Fixed commands (never read from a document). A tool that is missing or can't run fails: no scan is not a clean scan."""
+    out = {"scan:secrets": f'gitleaks git --no-banner --redact --report-format json --report-path "{d}/reports/gitleaks.json" --log-opts="{base}..HEAD" .'}
+    rules = "--config .semgrep" if os.path.isdir(".semgrep") else "--config p/owasp-top-ten --config p/secrets"
+    out["scan:code"] = (f"git diff -z --name-only --diff-filter=d {base}..HEAD -- . {' '.join(repr(x) for x in EXCLUDE)} | "
+                        f'xargs -0 semgrep scan {rules} --severity ERROR --error --metrics=off --disable-version-check --json --output "{d}/reports/sast_semgrep.json"')
+    out.update({f"scan:packages:{f}": c for f, c in AUDITS if os.path.exists(f)})
+    return out
+
+
 def verify(a):
     d = pdir(a.phase)
     cfg = load("agent_state/config/verify-commands.json")
     if not cfg:
         print("verify: agent_state/config/verify-commands.json is missing (commands-table.py writes it)", file=sys.stderr)
         return 3
-    cmds, limit = cfg.get("commands", {}), int(cfg.get("timeout_seconds", 900))
+    cmds, limit = dict(cfg.get("commands", {})), int(cfg.get("timeout_seconds", 900))
+    base = open(f"{d}/base_sha").read().strip() if os.path.exists(f"{d}/base_sha") else ""
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        print(f"verify: {d}/base_sha is missing (direct-track.py start writes it)", file=sys.stderr)
+        return 3
+    os.makedirs(f"{d}/reports", exist_ok=True)
+    checks = scans(d, base)
+    cmds.update(checks)
     shutil.rmtree(f"{d}/junit", ignore_errors=True)
     os.makedirs(f"{d}/junit", exist_ok=True)
     env = dict(os.environ, PHASE=str(a.phase))
@@ -204,14 +227,13 @@ def verify(a):
 
     # build first (the browser tests use it), then what can share the machine, then browser tests alone:
     # they measure time and use one port
-    for group in (["build"], ["typecheck", "lint", "test:unit", "test:ui", "test:integration"], ["test:e2e", "test:mobile"]):
+    for group in (["build"], ["typecheck", "lint", "test:unit", "test:ui", "test:integration", *checks], ["test:e2e", "test:mobile"]):
         with cf.ThreadPoolExecutor() as ex:
             list(ex.map(run, [k for k in group if cmds.get(k)]))
         if done.get("build"):
             break
     xml = sorted(glob.glob(f"{d}/junit/**/*.xml", recursive=True))
     side = f"{d}/reports/direct_verify.json"
-    os.makedirs(f"{d}/reports", exist_ok=True)
     problems = [f"{k} exited {rc}" for k, rc in done.items() if rc]
     if not any(k.startswith("test:") for k in done):
         problems.append("no test command ran")
@@ -233,11 +255,12 @@ def verify(a):
                 and not any(re.search(re.escape(k) + r"(?!\d)", n, re.I) for n in names)]
     problems += [f"{k} has no passing test named with it: {reqs[k][1][:80]}" for k in untested]
     manual = [k for k, (how, _) in reqs.items() if how == "manual"]
-    data.update(verdict="FAIL" if problems else "PASS", requirements={"total": len(reqs), "untested": untested, "manual_open": manual})
+    data.update(verdict="FAIL" if problems else "PASS", scans={k: "PASS" if done.get(k) == 0 else "FAIL" for k in checks}, requirements={"total": len(reqs), "untested": untested, "manual_open": manual})
     dump(side, data)
     with open(side[:-5] + ".md", "w", encoding="utf-8") as f:
         f.write(f"# Independent test run, phase {a.phase}\n\n{data['verdict']}: {data.get('passed', 0)} of {data.get('total', 0)} tests passed; "
-                f"{len(reqs) - len(untested) - len(manual)} of {len(reqs)} requirements have a passing test.\n\n"
+                f"{len(reqs) - len(untested) - len(manual)} of {len(reqs)} requirements have a passing test. "
+                f"Scans: {', '.join(k[5:] + (' clean' if done.get(k) == 0 else ' FAILED') for k in checks)}.\n\n"
                 + "".join(f"- {p}\n" for p in problems) + "".join(f"- Check by hand: {k} {reqs[k][1]}\n" for k in manual))
     with open(f"{d}/execution.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps({"agent": "direct_verify", "phase": a.phase, "status": "failed" if problems else "completed",

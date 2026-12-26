@@ -39,12 +39,12 @@ or the security review for any class above TRIVIAL. It reduces *ceremony*, not *
 
 ---
 
-## First question: does the phase need the waves at all?
+## `/direct`, only when the owner asks for it
 
-`/direct` builds a whole small phase with one builder, one combined reviewer and a scripted test run. Use it when
-the phase has no sign-in, secrets, customer data, payments, database, infrastructure or public contract change, and
+`/direct` builds a whole small phase with one builder, one combined reviewer and a scripted test run, and leaves out
+reconciliation. Never choose it yourself. It is allowed when the phase has no sign-in, secrets, customer data, payments, database, infrastructure or public contract change, and
 the brief is clear enough to test. `direct-track.py start` records the answers, and the gate checks them against what
-the phase changed. The classes below are for phases that stay on `/plan` and `/develop`.
+the phase changed. Every other phase uses the classes below.
 
 The gate requires every floor reviewer for each of those classes, so SMALL still runs the reviewers; it saves the
 audit and shortens the specs.
