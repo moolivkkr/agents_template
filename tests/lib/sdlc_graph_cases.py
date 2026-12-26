@@ -7,7 +7,7 @@ test weakening, incremental == full rebuild, output budgets, the agent-facing qu
 the verify-gate.sh check (h) wiring, and — the core claim — that the gate agrees with tc-inventory.py on
 every ID tc-inventory sees, differing only in the documented stricter checks. Exit 0 = all pass.
 """
-import json, os, shutil, subprocess, sys, tempfile
+import json, os, re, shutil, subprocess, sys, tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 H = os.path.join(REPO, ".claude", "hooks")
@@ -1174,6 +1174,127 @@ os.remove(os.path.join(R, "requirements/unused.md"))
 sg(R, "--graph-dir", GRI, "build", "--incremental")
 sg(R, "--graph-dir", GRF, "build")
 check("RQ09", True, index_dump(GRI) == index_dump(GRF), "requirements/: incremental re-index == full rebuild (added + deleted files)")
+
+# ─── call and import resolution: who uses what, by type and import, not by name ───────────────────
+C = os.path.join(W, "calls")
+os.makedirs(C)
+subprocess.run(["git", "init", "-q", C], check=True)
+write(C, "svc/go.mod", "module example.com/svc\n\ngo 1.24\n")                    # the module is NOT at the repo root
+write(C, "svc/store/store.go", """package store
+
+type CertRepo interface {
+	Revoke(ctx context.Context, id string) error
+}
+
+type certRepo struct{ db *sql.DB }
+
+func NewCertRepo(db *sql.DB) *certRepo { return &certRepo{db: db} }
+
+func (r *certRepo) Revoke(ctx context.Context, id string) error {
+	_, err := r.db.Exec("UPDATE certs SET revoked = true WHERE id = $1", id)
+	return err
+}
+
+type KeyRepo struct{}
+
+func (k *KeyRepo) Revoke(ctx context.Context, id string) error { return nil }
+
+type TokenStore struct{}
+
+func (t *TokenStore) Revoke(n int) {}
+""")
+write(C, "svc/service/cert.go", """package service
+
+import (
+	"context"
+
+	repo "example.com/svc/store"
+)
+
+type CertService struct {
+	certs  repo.CertRepo
+	tokens *repo.TokenStore
+}
+
+func (s *CertService) RevokeCert(ctx context.Context, id string) error {
+	// s.certs.Revoke( in a comment is not a call
+	return s.certs.Revoke(ctx, id)
+}
+
+func (s *CertService) DropTokens() { s.tokens.Revoke(3) }
+
+func direct(db *sql.DB) {
+	r := repo.NewCertRepo(db)
+	r.Revoke(nil, "x")
+}
+
+func unknown(x anything) { x.Revoke(nil, "x") }
+""")
+write(C, "svc/api/routes.go", """package api
+
+import "example.com/svc/service"
+
+type Handler struct{ svc *service.CertService }
+
+func (h *Handler) Revoke(w http.ResponseWriter, r *http.Request) { h.svc.RevokeCert(r.Context(), "x") }
+
+func Routes(r chi.Router, h *Handler) {
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Route("/certs", func(r chi.Router) {
+			r.With(auth).Post("/revoke", h.Revoke)
+		})
+	})
+}
+""")
+write(C, "svc/migrations/001.sql", "CREATE TABLE certs (id text);\n")
+write(C, "app/__init__.py", "")
+write(C, "app/jobs/__init__.py", "from .runner import run_pass\n")
+write(C, "app/jobs/runner.py", "class Runner:\n    def go(self):\n        self.step()\n\n    def step(self):\n        pass\n\n\ndef run_pass():\n    r = Runner()\n    r.go()\n")
+write(C, "app/jobs/other.py", "class Other:\n    def go(self):\n        pass\n\n\ndef run_pass():\n    pass\n\n\nrun_pass()\n")
+write(C, "app/a.py", "from app.jobs import runner\n\n\ndef a():\n    runner.run_pass()\n")
+write(C, "app/b.py", "from .jobs import (\n    other,\n    runner as rn,\n)\n\n\ndef b():\n    rn.run_pass()\n    other.run_pass()\n")
+write(C, "app/c.py", "from app.jobs.runner import run_pass as go_now, Runner\n\n\ndef c(job: Runner):\n    go_now()\n    job.go()\n")
+write(C, "app/d.py", "from app.jobs import run_pass\nimport threading\n\n\ndef d(x):\n    threading.Thread(target=run_pass)\n    x.go()\n")
+write(C, "web/src/lib/api.ts", "export class Api {\n  load(id: string) {\n    return id\n  }\n}\nexport function fetchAll() {\n  return 1\n}\nexport const api = new Api()\n")
+write(C, "web/src/lib/index.ts", "export { fetchAll } from './api'\nexport * from './api'\n")
+write(C, "web/src/pages/Page.tsx", "import { fetchAll as all, api } from '@/lib'\nexport default function Page() {\n  all()\n  api.load('x')\n  return <Row />\n}\nexport function Row() {\n  return null\n}\n")
+write(C, "web/src/App.tsx", "import { lazy } from 'react'\nconst Page = lazy(() => import('./pages/Page'))\nexport function App() {\n  return <Page />\n}\n")
+git(C, "add", "-A")
+
+
+def callers(target, key="callers"):
+    rc, c = sgj(C, "consumers", target)
+    return sorted(re.sub(r" \((?:via|passed).*", "", y).split("/")[-1] for r in c.get("consumers", []) for y in r.get(key, []))
+
+
+check("CR01", ["cert.go:16 CertService.RevokeCert", "cert.go:23 direct"], callers("certRepo.Revoke"),
+      "Go method: through an interface field and a constructor's return type, module not at the repo root; not the same-named methods, not the comment")
+check("CR02", ["cert.go:26 unknown"], callers("certRepo.Revoke", "possible_callers"), "a receiver the text does not type is a possible caller, reported apart")
+check("CR03", ["cert.go:19 CertService.DropTokens"], callers("TokenStore.Revoke"), "Go method: a struct field's concrete type; the interface does not match another signature")
+check("CR04", ["cert.go:16 CertService.RevokeCert"], callers("CertRepo.Revoke"), "an interface method can be asked for by name")
+rc, ifc = sgj(C, "consumers", "CertRepo")
+check("CR05", ["svc/store/store.go#KeyRepo", "svc/store/store.go#certRepo"], ifc["consumers"][0].get("implemented_by"), "an interface lists what implements it")
+check("CR06", ["a.py:5 a", "b.py:8 b", "c.py:5 c", "d.py:6 d"], callers("runner.run_pass"),
+      "Python: module import, relative multi-line import, renamed import, package re-export, passed as a value; not other.run_pass")
+check("CR07", ["b.py:9 b", "other.py:10 (top level)"], callers("other.run_pass"), "Python: the same name in another module keeps its own callers, top-level calls included")
+check("CR08", (["c.py:6 c", "runner.py:11 run_pass"], ["d.py:7 d"]), (callers("Runner.go"), callers("Runner.go", "possible_callers")),
+      "Python method: local constructor and annotated parameter resolve; an untyped parameter is only possible")
+rc, im = sgj(C, "consumers", "app/jobs/runner.py")
+check("CR09", ["app/a.py", "app/b.py", "app/c.py", "app/jobs/__init__.py"], im["consumers"][0]["importers"], "importers: `from package import module` counts, a sibling module does not")
+check("CR10", (["Page.tsx:3 Page"], ["Page.tsx:4 Page"]), (callers("fetchAll"), callers("Api.load")), "TS: path alias, barrel re-export, renamed import, exported instance's method")
+check("CR11", (["App.tsx:4 App"], ["Page.tsx:5 Page"]), (callers("Page"), callers("Row")), "TSX: a component's uses, through lazy(() => import()) too; an import line is not a use")
+rc, fl = sgj(C, "flow", "POST /api/v1/certs/revoke")
+flow = "\n".join(x for f in fl.get("flows", []) for x in f["flow"])
+check("CR12", True, all(x in flow for x in ("Handler.Revoke", "CertService.RevokeCert", "certRepo.Revoke", "writes certs")) and len(fl["flows"]) == 1,
+      "flow: nested chi routes → handler → service → repository (through the interface) → table")
+rc, imp = sgj(C, "impact", "certRepo.Revoke")
+check("CR13", (2, ["POST /api/v1/certs/revoke"], 1), (len(imp["hop_1"]), imp["endpoints"], imp["possible_only"]["symbols"]),
+      "impact: hop by hop with call lines, the endpoint reached, name-only matches apart")
+sg(C, "--graph-dir", os.path.join(W, "c-inc"), "build")
+write(C, "app/e.py", "from app.jobs import runner\nrunner.run_pass()\n")
+sg(C, "--graph-dir", os.path.join(W, "c-inc"), "build", "--incremental")
+sg(C, "--graph-dir", os.path.join(W, "c-full"), "build")
+check("CR14", True, index_dump(os.path.join(W, "c-inc")) == index_dump(os.path.join(W, "c-full")), "call facts: incremental == full rebuild")
 
 print(f"\nsdlc-graph: {total - fails}/{total} passed")
 shutil.rmtree(W, ignore_errors=True)
