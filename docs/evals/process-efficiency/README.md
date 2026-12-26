@@ -173,6 +173,20 @@ cost $21.05 and took 28.5 minutes. About 3 of the 36 minutes repeat work lost to
 **What this doesn't prove.** The third build had its own plan, so part of the drop can be luck. The debates and most of the fix rounds they
 caused are the part that can be traced to the new rules.
 
+### Narrower briefs for three agents
+
+An agent sends everything it has read again on every turn, so text it doesn't need is paid for many times. Three agents were getting more than their job needed. The browser test run now gets only the specification sections that hold its test cases, the dependency scan only the dependency rules, and the security re-check only what changed since the first security review. Whatever is left out is listed with its line ranges, so the agent can still open it.
+
+Each agent was run alone on a copy of the third build with faults planted in it, with the old brief and with the new (averages where there were two runs):
+
+| Agent | Runs, old / new | Brief, tokens | Input tokens per run | Cost per run | Planted faults found |
+|---|---|---|---|---|---|
+| Browser test run | 1 / 2 | 27,300 → 13,300 | 1,190,000 → 636,000 (−47%) | $0.55 → $0.41 | 5 of 5 in every run |
+| Dependency scan | 1 / 2 | 16,300 → 10,600 | 437,000 → 323,000 (−26%) | $0.64 → $0.55 | 4 of 4 in every run |
+| Security re-check | 2 / 2 | 19,500 → 8,600 | 678,000 → 507,000 (−25%) | $1.04 → $0.93 | 4 of 4 in every run |
+
+Together this saves about $0.35 in a build with one run of each. The runs cost $7. They vary: the security re-check used 38% less in one pair and 11% less in the other. The project is small, the new briefs haven't been used in a full build, and the first security review's brief is unchanged.
+
 ## The index, agent by agent
 
 141 separate runs of single agents and commands ($307) found and fixed places where the index wasn't used. For the agents and
