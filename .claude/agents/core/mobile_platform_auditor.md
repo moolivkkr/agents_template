@@ -3,6 +3,7 @@ name: mobile_platform_auditor
 description: "Audits a React Native app's iOS and Android platform conformance that tests can't assert: accessibility on device (VoiceOver/TalkBack labels, touch targets, text scaling, contrast), permission declarations and denial paths, deep-link/App Link config, secure storage, cleartext/ATS networking, and iOS/Android parity. Cites file:line or device evidence. Use in the /develop Wave 4 review track for mobile phases."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 input:
   required:

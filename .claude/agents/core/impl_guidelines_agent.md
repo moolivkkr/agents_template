@@ -3,6 +3,7 @@ name: impl_guidelines_agent
 description: "Evaluates or builds docs/IMPLEMENTATION_GUIDELINES.md, the tech-stack contract for all agents - returns missing tech decisions as NEEDS_INPUT questions, or resolves them with recorded defaults in --auto mode. Use in /init."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 input:
   required:

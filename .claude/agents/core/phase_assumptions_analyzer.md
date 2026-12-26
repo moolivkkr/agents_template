@@ -3,6 +3,7 @@ name: phase_assumptions_analyzer
 description: "Deep codebase analysis that surfaces the implicit assumptions a planner would make, each classified by evidence level. Use in /discuss before planning a phase."
 model: opus
 effort: high
+disallowedTools: Skill
 category: planning
 invoked_by: /discuss
 input:

@@ -3,6 +3,7 @@ name: architecture_orchestrator
 description: "Coordinates the OPTIONAL architecture documentation set (C4, sequence, deployment, eagle diagrams) by delegating to those agents in parallel; writes no documentation itself. Runs only when the docs policy has architecture_diagrams on (off in the lean profile) or on demand via /docs architecture, producing sha-stamped snapshots."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: design
 input:
   required:

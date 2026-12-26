@@ -3,6 +3,7 @@ name: mobile_test_agent
 description: "Writes React Native tests for {{PROJECT_NAME}} on iOS and Android: Jest + RNTL component/integration tests (MSW mocks typed from the envelope), {{MOBILE_E2E_TOOL}} device flows whose file names start with their TC ID, platform-behaviour flows (permissions, deep links, lifecycle, offline), and mobile a11y assertions. Runs the Node tiers into a runner-generated sidecar (mobile_test_results.json). Use in /develop Wave 3d for mobile phases; mobile_e2e_orchestrator runs the device flows."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: testing
 input:
   required:

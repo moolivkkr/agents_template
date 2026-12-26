@@ -3,6 +3,7 @@ name: security_reviewer
 description: "Adversarial code security review - the secure-coding rules (access control incl. same-tenant ownership, injection, SSRF, path traversal, mass assignment, tokens, rendering XSS, secrets) and OWASP properties, each proven present or absent with file:line evidence. Use in the /develop review wave (Wave 4) and to re-review the post-Wave-4 diff (Wave 5v)."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 input:
   required:

@@ -3,6 +3,7 @@ name: requirements_brd_reconciler
 description: "Bidirectional reconciliation between the source documents in requirements/ and the generated docs/BRD.md. Use in /init after brd_agent."
 model: opus
 effort: high
+disallowedTools: Skill
 category: quality
 input:
   required:

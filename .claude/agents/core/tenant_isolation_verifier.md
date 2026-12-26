@@ -3,6 +3,7 @@ name: tenant_isolation_verifier
 description: "Traces tenantID (and, where the spec defines ownership, the owner) from every HTTP handler with an ID parameter through every data access call - PASS/FAIL per route, and any failure blocks the phase gate. Use in the /develop review wave for multi-tenant code."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 input:
   required:

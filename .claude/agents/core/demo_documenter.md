@@ -3,6 +3,7 @@ name: demo_documenter
 description: "Writes demo scripts, test-data setup, and walkthroughs for stakeholder demonstrations of a completed phase. Use after a phase's implementation passes review."
 model: sonnet
 effort: medium
+disallowedTools: Skill
 category: documentation
 input:
   required:

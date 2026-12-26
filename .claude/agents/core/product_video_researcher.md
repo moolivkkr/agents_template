@@ -3,6 +3,7 @@ name: product_video_researcher
 description: "Extracts screen-by-screen workflows, configuration details, and tribal knowledge from product demo videos, talks, and webinars. Use in /product-workflows after product_doc_researcher."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 invoked_by: /product-workflows
 input:

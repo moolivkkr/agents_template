@@ -3,6 +3,7 @@ name: debate_moderator
 description: "Runs a structured decision debate - launches researchers, advocates, and the arbitrator - and returns the verdict. Use when any pipeline step escalates an uncertain, contested, or high-impact decision."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: decision
 input:
   required:

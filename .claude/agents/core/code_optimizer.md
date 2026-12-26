@@ -3,6 +3,7 @@ name: code_optimizer
 description: "Behaviour-preserving backend cleanup run only by /optimize: removes dead code proven unreachable by static analysis, then applies safe size and performance optimizations. Never edits tests, mocks or fixtures; a failing test reverts the change. Not part of the canonical /develop pipeline."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: quality
 input:
   required:

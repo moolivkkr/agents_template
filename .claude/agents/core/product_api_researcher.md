@@ -3,6 +3,7 @@ name: product_api_researcher
 description: "Discovers a product's programmatic interfaces (REST, GraphQL, SOAP, SDKs, CLIs) and maps object schemas, endpoint-to-screen links, and automation boundaries. Use in /product-workflows after product_doc_researcher."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 invoked_by: /product-workflows
 input:

@@ -3,6 +3,7 @@ name: deployment_diagram_agent
 description: "Produces the deployment topology diagram (local dev and production) in Mermaid from IMPLEMENTATION_GUIDELINES. Launched by architecture_orchestrator."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: design
 input:
   required:

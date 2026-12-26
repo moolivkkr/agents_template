@@ -3,6 +3,7 @@ name: demo_executor
 description: "Executes a demo script's setup - starts services, seeds data, confirms the environment is ready. Use after demo_documenter, before demo_validator."
 model: sonnet
 effort: low
+disallowedTools: Skill
 category: documentation
 input:
   required:

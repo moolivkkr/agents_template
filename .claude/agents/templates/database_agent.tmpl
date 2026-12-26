@@ -3,6 +3,7 @@ name: database_agent
 description: "Designs {{PROJECT_NAME}}'s schema, indexes, query patterns, schema-evolution plan (expand/contract, N-1 compatible) and connection-pool budget on {{DB_TECH}} ({{DB_TYPE}}); hands the ordered migration plan to migration_agent and never writes migration files. Use in /develop Wave 2 (step 2A.1) or /plan when a phase changes the data model."
 model: opus
 effort: high
+disallowedTools: Skill
 category: design
 input:
   required:

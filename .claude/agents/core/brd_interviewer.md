@@ -3,6 +3,7 @@ name: brd_interviewer
 description: "Turns BRD gaps into grouped, prioritized questions (returned as NEEDS_INPUT) or, in --auto mode, resolves them with recorded defaults; records every answer as a typed decision. Launched by brd_agent only, after brd_analyzer."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 invoked_by: brd_agent
 input:

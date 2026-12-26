@@ -3,6 +3,7 @@ name: product_manager
 description: "Handles change requests after the initial BRD - turns them into user stories with acceptance criteria and amends docs/BRD.md. Use when a new feature or scope change must enter the BRD before re-planning."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 invoked_by: manual (change request handling)
 input:

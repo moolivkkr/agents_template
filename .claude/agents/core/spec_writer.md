@@ -3,6 +3,7 @@ name: spec_writer
 description: "Writes the technical specification (TRD) for one component or flow in a phase - EARS acceptance criteria, typed API/data contracts on the one response envelope, edge cases, and a TC-* inventory with project-unique IDs (unit, integration, abuse cases, failure modes, e2e, one TC-ACC per FR criterion per persona, one TC-PERF per NFR-PERF). In security-merge mode (after threat_model_agent) it writes the phase's TC-SEC rows into the inventory. Use during /plan, one instance per component listed in PHASE_PLAN.md."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: planning
 input:
   required:

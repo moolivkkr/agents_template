@@ -3,6 +3,7 @@ name: observability_agent
 description: "Validates structured logging, metrics, and tracing on critical paths and fills instrumentation gaps. Use in /deploy Step 4b on the first staging or production deployment."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: infrastructure
 invoked_by: deploy (staging/prod, first time only)
 input:

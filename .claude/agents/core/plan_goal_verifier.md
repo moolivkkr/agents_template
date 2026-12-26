@@ -3,6 +3,7 @@ name: plan_goal_verifier
 description: "Goal-backward check that the phase plan and specs, if executed, will actually achieve the phase objectives. Use in /plan together with spec_verifier and brd_spec_reconciler."
 model: opus
 effort: high
+disallowedTools: Skill
 category: planning
 invoked_by: /plan
 input:

@@ -3,6 +3,7 @@ name: threat_model_agent
 description: "Design-time STRIDE threat model per feature and data flow - trust boundaries, attack surface, abuse cases - each mapped to a mitigation and, where testable, a TC-SEC-* test. Use in /plan for security-relevant phases."
 model: opus
 effort: high
+disallowedTools: Skill
 category: security
 input:
   required:

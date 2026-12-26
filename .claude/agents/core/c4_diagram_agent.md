@@ -3,6 +3,7 @@ name: c4_diagram_agent
 description: "Produces C4 Level 1 (system context) and Level 2 (container) diagrams in Mermaid. Launched by architecture_orchestrator."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: design
 input:
   required:

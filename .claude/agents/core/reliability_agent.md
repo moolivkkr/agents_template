@@ -3,6 +3,7 @@ name: reliability_agent
 description: "SRE review - defines SLIs/SLOs and error budgets from NFR-* targets, checks health probes, timeouts, idempotent-only retries, circuit breakers, graceful shutdown, pool budgets, metric cardinality and graceful degradation, runs failure-mode analysis, stubs runbooks. Use in /plan (design), /develop Wave 4 Track D (code-check mode, file:line) and /deploy."
 model: opus
 effort: high
+disallowedTools: Skill
 category: infrastructure
 input:
   required:

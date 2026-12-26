@@ -12,6 +12,7 @@ All agent files use YAML frontmatter (delimited by `---`) to declare metadata. T
 | `description` | `string` | What the agent produces **and when to use it** - Claude Code routes delegation on this text | `"First-pass code review for idioms and naming. Use in the /develop review wave before code_reviewer_II."` |
 | `model` | `enum` | Model to use. Fleet default is `opus` (Claude Opus 5.5); tune cost and speed with `effort`, not smaller models | `opus` |
 | `effort` | `enum` | Thinking effort (Opus 5.5 defaults to `medium` when unset): `high` for reviewers, verifiers, security and implementation; `medium` for writers and planners; `low` for mechanical runners | `high` |
+| `disallowedTools` | `string` | Always `Skill`. With that tool, Claude Code puts the list of every installed skill and command in the agent's context: 7,700 tokens, or 11,300 when the project also has its own copy of the commands, sent again on every turn (measured 2026-12-26). Agents read skill files by path and never call the tool (0 calls in 167 agent runs) | `Skill` |
 | `category` | `enum` | Functional category for grouping | See category values below |
 
 ### Valid `model` Values

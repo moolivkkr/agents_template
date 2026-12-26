@@ -3,6 +3,7 @@ name: phase_reviewer
 description: "The one combined review of a small, low-risk phase on the Direct track: correctness, security, structure, tests, dependencies and (for a UI) accessibility, by reading the changes and trying to break the running app. Read-only. Use in /direct; full-track phases use the separate Wave 4 reviewers."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 invoked_by: direct
 input:

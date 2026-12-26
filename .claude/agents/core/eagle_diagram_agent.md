@@ -3,6 +3,7 @@ name: eagle_diagram_agent
 description: "Produces a strategic, non-technical architecture overview - bird's-eye diagram, pattern classification, domain boundaries, evolution recommendations. Launched by architecture_orchestrator."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: design
 input:
   required:

@@ -3,6 +3,7 @@ name: accessibility_auditor
 description: "Runs axe-core and WCAG 2.2 AA checks (keyboard navigation, contrast, target size, focus visibility, ARIA, focus order) against the DEPLOYED UI at APP_BASE_URL and maps each failure to its component. Use in /develop UI phases (Wave 4) after the deploy; design-time review is design_quality_reviewer."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 input:
   required:

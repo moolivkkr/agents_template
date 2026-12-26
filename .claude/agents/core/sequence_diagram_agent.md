@@ -3,6 +3,7 @@ name: sequence_diagram_agent
 description: "Produces Mermaid sequence diagrams for the most important runtime flows. Launched by architecture_orchestrator."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: design
 input:
   required:

@@ -3,6 +3,7 @@ name: agent_factory
 description: "Generates project-specific agents into .claude/agents/generated/ by filling the templates in ~/.claude/agents/templates/ from the confirmed IMPLEMENTATION_GUIDELINES tech stack. Use once in /init after the guidelines are confirmed, or when the stack changes."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: setup
 input:
   required:

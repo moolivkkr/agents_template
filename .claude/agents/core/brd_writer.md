@@ -3,6 +3,7 @@ name: brd_writer
 description: "Writes the canonical docs/BRD.md from the requirement analysis and resolved decisions. Launched by brd_agent only, as the final stage of the BRD pipeline."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 invoked_by: brd_agent
 input:

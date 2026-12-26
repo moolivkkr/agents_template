@@ -3,6 +3,7 @@ name: decision_researcher
 description: "Researches one open gray-area question and returns a comparison of the viable options with a recommendation. Use in /discuss, one instance per question from phase_assumptions_analyzer."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: planning
 invoked_by: /discuss
 input:

@@ -3,6 +3,7 @@ name: phase_builder
 description: "Builds one small, low-risk phase end to end on the Direct track: the first working feature, then the details, then unit, component and end-to-end tests named with requirement IDs. Use in /direct; larger or riskier phases use the separate developers of /develop."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: development
 invoked_by: direct
 input:

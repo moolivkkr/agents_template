@@ -3,6 +3,7 @@ name: ci_cd_agent
 description: "Creates and validates the CI/CD pipeline (GitHub Actions or equivalent) for the project's tech stack. Use in /deploy Step 4c on the first deployment."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: infrastructure
 invoked_by: deploy (first deployment only)
 input:

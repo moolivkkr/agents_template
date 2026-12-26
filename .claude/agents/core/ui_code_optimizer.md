@@ -3,6 +3,7 @@ name: ui_code_optimizer
 description: "Behaviour-preserving frontend cleanup run only by /optimize: removes UI code proven unreachable by static analysis, then applies safe bundle and render optimizations. Never edits tests, mocks (MSW), fixtures or snapshots; a failing test reverts the change; never deletes a spec'd component. Not part of the canonical /develop pipeline."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: quality
 input:
   required:

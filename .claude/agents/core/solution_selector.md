@@ -3,6 +3,7 @@ name: solution_selector
 description: "Picks the winner among N parallel candidate implementations using a fixed rubric plus test-voting evidence, and lists what to graft from the losers. Use in /develop candidate selection after the candidates are built."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 input:
   required:

@@ -3,6 +3,7 @@ name: deployment_agent
 description: "Builds and deploys the application - Docker images, orchestration, health verification - discovering services from IMPLEMENTATION_GUIDELINES rather than hardcoding them. Use in /deploy."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: infrastructure
 input:
   required:

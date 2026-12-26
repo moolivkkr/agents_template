@@ -3,6 +3,7 @@ name: brd_analyzer
 description: "Extracts stated and implied requirements from requirements/ and writes a structured gap and ambiguity analysis. Launched by brd_agent only, as the first stage of the BRD pipeline."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 invoked_by: brd_agent
 input:

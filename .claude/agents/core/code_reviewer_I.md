@@ -3,6 +3,7 @@ name: code_reviewer_I
 description: "Correctness review of the changed code: logic and boundary errors, spec contradictions, concurrency, transactions, partial failure, swallowed errors, unsafe casts, and breaches of the project's Design Constraints, each with the input that triggers it. Use in the /develop review wave, in parallel with code_reviewer_II and security_reviewer."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 input:
   required:

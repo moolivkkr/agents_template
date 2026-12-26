@@ -3,6 +3,7 @@ name: debate_advocate
 description: "Builds the strongest evidence-based case for one assigned option in a debate, including honest weaknesses. Launched by debate_moderator, one instance per option."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: decision
 invoked_by: debate_moderator
 input:

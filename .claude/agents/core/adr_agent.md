@@ -3,6 +3,7 @@ name: adr_agent
 description: "Records significant technology and design decisions: always as a D-NNN entry in docs/DECISIONS.md, and as a long-form ADR in docs/adr/ only when the docs policy has adr_files on (off in the lean profile; otherwise run with MODE: ledger-only). Use in /plan Step 4c when specs introduce architectural decisions."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: design
 invoked_by: plan (Step 4b, when architectural decisions detected)
 input:

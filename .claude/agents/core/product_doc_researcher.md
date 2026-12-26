@@ -3,6 +3,7 @@ name: product_doc_researcher
 description: "Builds the documentation corpus for an enterprise product - admin guides, KB articles, API reference, training, forums. Use first in /product-workflows."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 invoked_by: /product-workflows
 input:

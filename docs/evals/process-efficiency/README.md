@@ -167,7 +167,7 @@ cost $21.05 and took 28.5 minutes. About 3 of the 36 minutes repeat work lost to
   doesn't need, and no agent is started to wait for another's file.
 - **A 6-minute run** that proved the browser tests can fail, one fault after another. These now run at the same time.
 - **A last check that found one more layout fault,** a minus sign cut off in extreme results on a very narrow screen. It was a real fault, but
-  that check, the second fix round and the second check took the last 28 minutes and about $8.
+  that check, the second fix round and the second check took the last 28 minutes and about $12.
 - **Planning stopped once** because an agent tried to stop its server by name, which isn't allowed. Agents now stop only the servers they started.
 
 **What this doesn't prove.** The third build had its own plan, so part of the drop can be luck. The debates and most of the fix rounds they

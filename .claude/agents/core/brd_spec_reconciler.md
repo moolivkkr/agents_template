@@ -3,6 +3,7 @@ name: brd_spec_reconciler
 description: "Bidirectional reconciliation between docs/BRD.md and the phase specs - finds requirements with no spec and spec content with no requirement. Use in /plan after spec generation, before /develop."
 model: opus
 effort: high
+disallowedTools: Skill
 category: quality
 input:
   required:

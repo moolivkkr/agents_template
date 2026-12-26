@@ -3,6 +3,7 @@ name: spec_impl_reconciler
 description: "Bidirectional reconciliation between phase specs and the implemented system - spec behavior not built, and built behavior not in any spec. Use in /develop after implementation, before acceptance tests."
 model: opus
 effort: high
+disallowedTools: Skill
 category: quality
 input:
   required:

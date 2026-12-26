@@ -3,6 +3,7 @@ name: code_reviewer_II
 description: "Architecture review of a phase's code - authorization-chain and tenant-isolation audit, layer boundaries, dependency direction, error-shape and interface-contract compliance. Use in the /develop review wave, in parallel with code_reviewer_I."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 input:
   required:

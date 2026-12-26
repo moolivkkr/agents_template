@@ -3,6 +3,7 @@ name: migration_agent
 description: "Sole writer of {{PROJECT_NAME}}'s migration files: implements database_agent's migration plan with {{MIGRATION_TOOL}} on {{DB_TECH}} as forward-only, expand/contract, N-1-compatible migrations (DOWN optional, never run automatically outside local), and proves them on a throwaway database. Use in /develop Wave 2 (step 2A.2) whenever a phase changes the schema."
 model: opus
 effort: high
+disallowedTools: Skill
 category: infrastructure
 input:
   required:

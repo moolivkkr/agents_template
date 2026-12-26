@@ -3,6 +3,7 @@ name: design_quality_reviewer
 description: "Design-time gate: validates each wireframe spec against 11 quality dimensions (including design-system adherence) before UI implementation starts. Use after ux_designer, before UI development."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: review
 input:
   required:

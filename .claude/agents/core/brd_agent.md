@@ -3,6 +3,7 @@ name: brd_agent
 description: "Owns end-to-end BRD creation: analyzes requirements/, resolves gaps (returning questions as NEEDS_INPUT, or auto-resolving in --auto mode), and writes docs/BRD.md with numbered requirements and traceability. Use in /init or when rebuilding the BRD."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 input:
   required:

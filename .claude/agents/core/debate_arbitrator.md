@@ -3,6 +3,7 @@ name: debate_arbitrator
 description: "Judges a debate: validates each argument's claims, scores options on a fixed framework, and issues the verdict with rationale. Launched by debate_moderator after the advocates finish."
 model: opus
 effort: high
+disallowedTools: Skill
 category: decision
 invoked_by: debate_moderator
 input:

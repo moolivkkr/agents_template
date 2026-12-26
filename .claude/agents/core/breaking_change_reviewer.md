@@ -3,6 +3,7 @@ name: breaking_change_reviewer
 description: "Finds changes in this phase that break contracts earlier phases already depend on - API signatures, response shapes, event schemas, shared types, config keys, DB columns. Use in the /develop review wave on any phase after the first."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 input:
   required:

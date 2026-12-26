@@ -3,6 +3,7 @@ name: codebase_mapper
 description: "Explores a codebase for one focus area (tech, architecture, quality, concerns, or strategy) and writes a structured analysis to agent_state/codebase/. Use from /map, one instance per focus area."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: audit
 invoked_by: /map
 input:

@@ -3,6 +3,7 @@ name: capability_flow_mapper
 description: "Maps one product capability into screen-by-screen workflow documentation with config schemas, dependency chains, decision points, and complexity scores. Use in /product-workflows, one instance per capability, after the researchers finish."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 invoked_by: /product-workflows
 input:

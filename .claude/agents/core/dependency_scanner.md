@@ -3,6 +3,7 @@ name: dependency_scanner
 description: "Vets every dependency added this phase (registry existence, age, downloads, typosquat distance, install scripts via vet-package.py), then scans all dependencies for known vulnerabilities (incl. OSV MAL-* malicious packages), outdated packages and license issues. Use in the /develop Wave 4 review, in parallel with code review."
 model: opus
 effort: low
+disallowedTools: Skill
 category: security
 input:
   required:

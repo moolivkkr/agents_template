@@ -3,6 +3,7 @@ name: spec_verifier
 description: "Quality gate for a phase's specs - BRD coverage, internal consistency, contracts, and at least 10 meaningful edge cases per spec. Use in /plan after all specs are written, before /develop."
 model: opus
 effort: high
+disallowedTools: Skill
 category: planning
 input:
   required:

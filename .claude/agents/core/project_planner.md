@@ -3,6 +3,7 @@ name: project_planner
 description: "Defines a phase's scope, exit criteria, and implementation waves; writes PHASE_PLAN.md and the compact phase_context.md every implementation agent loads. Use at the start of /plan."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: planning
 input:
   required:

@@ -3,6 +3,7 @@ name: wireframe_generator
 description: "Maps each screen to a page archetype and scaffolds the initial UI spec for ux_designer to refine. Launched by ux_designer only."
 model: opus
 effort: low
+disallowedTools: Skill
 category: design
 invoked_by: ux_designer
 input:

@@ -3,6 +3,7 @@ name: migration_safety_reviewer
 description: "Adversarially reviews database migrations for data loss, irreversible operations, unsafe backfills, lock risk, rollback correctness, and row-level-security policies (the migrator-only policy every FORCE-RLS table needs, D-001). Use in the /develop review wave whenever a phase adds migrations."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 input:
   required:

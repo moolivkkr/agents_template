@@ -3,6 +3,7 @@ name: ui_standards_auditor
 description: "Audits every page of the BUILT web and React Native UI against the project's design standards (tokens, type/spacing scale, four states, component reuse, responsive, archetype consistency) and against each page's approved Google Stitch render; resolves every developer stitch_deviations[] entry (fix it = drift, or accept it = sync back to Stitch); maintains the all-pages Stitch coverage map and emits Stitch generate/edit/sync_back requests. Use in /develop Wave 4 for UI/mobile phases and in /ui-audit."
 model: opus
 effort: high
+disallowedTools: Skill
 category: review
 input:
   required:

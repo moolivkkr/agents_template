@@ -3,6 +3,7 @@ name: ux_designer
 description: "Writes wireframe specifications for the phase's UI screens - layout, components, API bindings, interactions - as the contract ui_developer builds to. Use in /plan for UI phases after spec_writer."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: design
 input:
   required:

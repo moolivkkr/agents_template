@@ -3,6 +3,7 @@ name: workflow_synthesizer
 description: "Assembles all product research and capability flow maps into the unified product intelligence deliverable - summaries, dependency graphs, persona narratives, API coverage, complexity heatmaps. Use last in /product-workflows."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: requirements
 invoked_by: /product-workflows
 input:

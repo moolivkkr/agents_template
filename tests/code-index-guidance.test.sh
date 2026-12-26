@@ -190,4 +190,6 @@ python3 scripts/index-usage.py "$B" --logs "$W/logs" --since 2026-01-02 --json >
 ok "index-usage: each kind of miss is counted once, by step; pattern, log and framework searches are not misses" '
   jq -e ".steps[0].step == \"7 review\" and .steps[0].misses == {\"no brief\":1,\"unread\":0,\"re-read\":0,\"whole\":1,\"text\":1,\"code\":1} and .total.used == 1" "$W/u.json" >/dev/null || { jq .steps "$W/u.json"; false; }'
 ok "index-usage: a result the log repeats is read once" '[ "$(jq .total.read_tok "$W/u.json")" -lt 1300 ]'
+ok "no agent carries the skill list (disallowedTools: Skill): 7,700 to 11,300 tokens on every turn, and no agent uses it" '
+  ( for f in .claude/agents/core/*.md .claude/agents/templates/*.tmpl; do sed -n "2,/^---$/p" "$f" | grep -qx "disallowedTools: Skill" || { echo "missing in $f"; exit 1; }; done )'
 echo; echo "code-index-guidance: $((n-fail))/$n passed"; [ "$fail" -eq 0 ]

@@ -3,6 +3,7 @@ name: pipeline_completeness_agent
 description: "End-to-end traceability audit - every requirement traces forward through BRD, specs, code, tests, and acceptance, and every artifact traces back to a requirement. Use after /accept, before release notes."
 model: opus
 effort: high
+disallowedTools: Skill
 category: quality
 input:
   required:

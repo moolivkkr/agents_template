@@ -3,6 +3,7 @@ name: debate_researcher
 description: "Gathers evidence (docs, web, skill packs, benchmarks) for one assigned option in a debate, without arguing. Launched by debate_moderator, one instance per option."
 model: opus
 effort: medium
+disallowedTools: Skill
 category: decision
 invoked_by: debate_moderator
 input:
