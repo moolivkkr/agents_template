@@ -485,7 +485,7 @@ check("DL-15", "2", settings.get("env", {}).get("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_
 orch = read(".claude/commands/develop-orchestrator.md")
 check("DL-16", True, "debate-status.py" in orch.split("### Wave 0c")[1].split("\n```\n")[0] and "NEEDS_DECISION <topic>" in orch,
       "the orchestrator stages debate-status.py and handles NEEDS_DECISION returns")
-SPAWNERS = ["accept", "autonomous", "benchmark", "demo", "deploy", "design", "develop", "develop-orchestrator", "discuss", "docs",
+SPAWNERS = ["accept", "autonomous", "benchmark", "demo", "deploy", "design", "develop", "develop-orchestrator", "direct", "discuss", "docs",
             "hotfix", "init", "map", "optimize", "plan", "product-workflows", "recon", "reconcile", "review", "rollback", "stitch",
             "test", "ui-audit", "board-review"]
 spawn_like = [os.path.basename(p)[:-3] for p in glob.glob(os.path.join(REPO, ".claude/commands/*.md"))

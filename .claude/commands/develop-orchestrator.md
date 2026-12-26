@@ -127,7 +127,8 @@ Don't pause, wrap up, or skip work because the conversation is getting long. The
 ## Wave 0: SCALE THE WORKFLOW DEPTH
 
 Before Wave 1, classify phase complexity and scale how many waves run — do not pay full
-six-wave ceremony for a typo fix. See `~/.claude/skills/core/scale-adaptive-depth.md`.
+six-wave ceremony for a typo fix. See `~/.claude/skills/core/scale-adaptive-depth.md`. A small phase with no sign-in,
+customer data, payments, database or infrastructure change belongs on `/direct`, not here.
 
 | Class | Signals | Waves to run |
 |-------|---------|--------------|

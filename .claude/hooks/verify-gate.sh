@@ -16,6 +16,8 @@
 #                             (test_runner, spec_test_reconciler, acceptance_test_agent unless the manifest
 #                             records acceptance.not_applicable with a reason; deploy_dev + deploy_qa on
 #                             projects with deploy/k8s/app.env).
+#                             Direct track (track.json, /direct): the floor is phase_reviewer + direct_verify
+#                             instead, and direct-track.py allow must find no risky change in the diff.
 #   (b)  report integrity    — every completed line with a non-null "report" points to a file that
 #                             EXISTS. TEST agents (unit/integration/ui/mobile/e2e/acceptance/performance,
 #                             test_runner, spec_test_reconciler, deploy_dev/qa) must have an
@@ -234,7 +236,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "── (a2) mandatory roster floor ──"
 in_roster() { printf '%s\n' ${REQUIRED_AGENTS[@]+"${REQUIRED_AGENTS[@]}"} | grep -qxF "$1"; }
-IMPL_AGENTS=(backend_developer api_developer ui_developer mobile_developer database_agent migration_agent backend_audit_agent)
+IMPL_AGENTS=(phase_builder backend_developer api_developer ui_developer mobile_developer database_agent migration_agent backend_audit_agent)
 REVIEW_FLOOR=(code_reviewer_I code_reviewer_II security_reviewer code_quality_verifier)
 # Independent verification (board review 2026-09-30, TEST-04): the only independent test re-run and the
 # TC reconciler are no longer optional, and acceptance runs for every implementation phase unless the
@@ -248,6 +250,23 @@ fi
 # Projects on the k8s lab cluster: the phase's code must actually have been deployed to dev and promoted
 # to qa (scripts/k8s/deploy.sh logs deploy_dev / deploy_qa into execution.jsonl with --phase).
 [ -f "deploy/k8s/app.env" ] && VERIFY_FLOOR+=(deploy_dev deploy_qa)
+# Direct track (/direct): one combined reviewer and a scripted test run replace the floor above, but only
+# while direct-track.py, which reads the phase's actual changes, still allows it. Anything else gets the
+# full floor, so claiming the track doesn't get risky work past the reviewers.
+if [ "$(jq -r '.track // ""' "$PHASE_DIR/track.json" 2>/dev/null)" = "direct" ]; then
+  REVIEW_FLOOR=(phase_reviewer); VERIFY_FLOOR=(direct_verify)
+  if [ "$AUTODETECT" = "true" ]; then
+    ok "Direct track: its limits are checked on an explicit gate (verify-gate.sh $PHASE)"
+  else
+    DIRECT_OUT="$(python3 "${HOOK_DIR:-.claude/hooks}/direct-track.py" allow --phase "$PHASE" 2>&1)"; DIRECT_RC=$?
+    if [ "$DIRECT_RC" -eq 0 ]; then
+      ok "$DIRECT_OUT"
+    else
+      while IFS= read -r b; do [ -n "$b" ] && fail "${b#BLOCKING: }"; done <<< "${DIRECT_OUT:-direct-track.py failed (exit $DIRECT_RC)}"
+      ROSTER_INCOMPLETE="true"   # the full review floor is owed; not a finding that can be forced
+    fi
+  fi
+fi
 PHASE_HAS_IMPL="false"
 for a in "${IMPL_AGENTS[@]}"; do in_roster "$a" && PHASE_HAS_IMPL="true" && break; done
 if [ "$PHASE_HAS_IMPL" = "true" ]; then
@@ -275,8 +294,8 @@ if [ "$AUTODETECT" = "false" ] && git rev-parse --verify -q HEAD >/dev/null 2>&1
   DIRTY_PATHS="$(git status --porcelain -- . "${CODE_EXCL[@]}" 2>/dev/null | cut -c4- | head -5 | tr '\n' ' ')"
   [ -n "$DIRTY_PATHS" ] && CODE_DIRTY="true"
 fi
-TEST_AGENTS=(unit_test_agent integration_test_agent ui_test_agent mobile_test_agent e2e_orchestrator mobile_e2e_orchestrator acceptance_test_agent test_runner performance_agent system_test_agent spec_test_reconciler deploy_dev deploy_qa)
-SECURITY_AGENTS=(security_reviewer tenant_isolation_verifier dependency_scanner)
+TEST_AGENTS=(unit_test_agent integration_test_agent ui_test_agent mobile_test_agent e2e_orchestrator mobile_e2e_orchestrator acceptance_test_agent test_runner performance_agent system_test_agent spec_test_reconciler direct_verify deploy_dev deploy_qa)
+SECURITY_AGENTS=(phase_reviewer security_reviewer tenant_isolation_verifier dependency_scanner)
 is_test_agent() { printf '%s\n' "${TEST_AGENTS[@]}" | grep -qxF "$1"; }
 is_security_agent() { printf '%s\n' "${SECURITY_AGENTS[@]}" | grep -qxF "$1"; }
 SECURITY_FAILS=0

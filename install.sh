@@ -269,6 +269,7 @@ echo "  │ map              │ Codebase knowledge base (4 focus areas)        
 echo "  │ discuss          │ Surface assumptions + decisions before /plan   │"
 echo "  │ plan             │ Generate phase specs + goal verification       │"
 echo "  │ design           │ UI/mobile design contract + design gate        │"
+echo "  │ direct           │ Small low-risk phase: build + one review       │"
 echo "  │ develop          │ Implement + test + review + gate               │"
 echo "  │ deploy           │ local | dev/qa (lab k8s) | staging/prod (EKS)  │"
 echo "  │ autonomous       │ Full pipeline end-to-end (one checkpoint)      │"

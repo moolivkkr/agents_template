@@ -138,13 +138,13 @@ WAVE = {
     # Wave 2A is sequenced (develop-orchestrator 2A.1–2A.5), so its steps get sub-wave numbers.
     "database_agent": 2.1, "migration_agent": 2.2, "backend_developer": 2.3, "api_developer": 2.4,
     "ui_developer": 2.5, "mobile_developer": 2.5,
-    "solution_selector": 2.5,
+    "solution_selector": 2.5, "phase_builder": 2,
     "unit_test_agent": 3, "integration_test_agent": 3, "ui_test_agent": 3, "mobile_test_agent": 3,
     "e2e_orchestrator": 3.2, "mobile_e2e_orchestrator": 3.2, "test_runner": 3.4,
     "code_reviewer_I": 4, "code_reviewer_II": 4, "security_reviewer": 4, "tenant_isolation_verifier": 4,
     "dependency_scanner": 4, "code_quality_verifier": 4, "accessibility_auditor": 4,
     "mobile_platform_auditor": 4, "ui_standards_auditor": 4, "migration_safety_reviewer": 4, "breaking_change_reviewer": 4,
-    "spec_impl_reconciler": 4, "spec_test_reconciler": 4, "acceptance_test_agent": 4,
+    "spec_impl_reconciler": 4, "spec_test_reconciler": 4, "acceptance_test_agent": 4, "phase_reviewer": 4,
 }
 
 findings = {k: [] for k in ("REPORT_NAME", "IO_UNPRODUCED", "WAVE_ORDER", "DANGLING_AGENT", "DANGLING_SKILL", "ASYMMETRIC", "ORPHAN_AGENT", "ORPHAN_SKILL", "NO_SKILLS", "YAML_ERROR")}

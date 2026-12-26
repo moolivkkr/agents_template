@@ -254,6 +254,7 @@ The agents work with whatever you have. If something is missing, they'll ask.
 | `/startup:discuss` | **NEW** Pre-planning context gathering — surfaces assumptions (CONFIRMED/DEDUCED/HYPOTHESIZED), researches gray area decisions, identifies risks. Run before `/plan` |
 | `/startup:plan` | Creates TRDs, typed data contracts, component-level UI specs, and **goal-backward verification** per phase. Supports `--auto` |
 | `/startup:design` | UI/mobile design contract for a phase — wireframe pair per screen (`.wireframe.html` + `.wireframe.md`), component/API bindings, tokens, `TC-UI-*` — behind the BLOCKING `design_quality_reviewer` gate. Google Stitch designs every new or changed screen first (approved by the owner, or `design_quality_reviewer` under `/autonomous`); `--source=wireframe` is the text-only fallback. Runs after `/plan` |
+| `/startup:direct` | **Small, low-risk phases, the short way:** numbers the requirements, writes one page, one agent builds and tests, then a scripted test re-run and one combined review run together, then the gate. The gate reads the actual changes and refuses sign-in, customer data, payments, database, infrastructure and CI work. `/startup:autonomous` picks it when it fits |
 | `/startup:develop` | Implements phase end-to-end: audit → build checks → code → tests → review + acceptance (parallel) → gate. Supports `--auto`. Executed wave by wave through `/startup:develop-orchestrator` |
 | `/startup:develop-orchestrator` | The canonical `/develop` executor: the parent session spawns one named agent per wave step and verifies between waves. Supports `--auto` |
 | `/startup:autonomous` | Runs the full pipeline end-to-end — `/init` → `/map` → `/discuss` → `/plan` → `/design` → `/develop` for all phases, then `/accept`. One human checkpoint. Auto-researches all decisions. See [docs/AUTONOMOUS_GUIDE.md](docs/AUTONOMOUS_GUIDE.md) |
@@ -808,7 +809,7 @@ Generated file names carry the project suffix, but each generated agent's `name:
 
 ### Core agents (always available)
 
-These live in `~/.claude/agents/` after install. No project setup required. The repo ships **69 core agents** (`.claude/agents/core/`) and **10 generation templates** (`.claude/agents/templates/`); the tables below cover the main ones, and [.claude/agents/INVENTORY.md](.claude/agents/INVENTORY.md) is the complete index with inputs, outputs and effort levels.
+These live in `~/.claude/agents/` after install. No project setup required. The repo ships **71 core agents** (`.claude/agents/core/`) and **10 generation templates** (`.claude/agents/templates/`); the tables below cover the main ones, and [.claude/agents/INVENTORY.md](.claude/agents/INVENTORY.md) is the complete index with inputs, outputs and effort levels.
 
 #### Requirements & Planning
 
@@ -1063,7 +1064,7 @@ Providing your own seed data gives you deterministic acceptance tests from day o
 
 Every agent runs on Claude Opus 5.5 (`model: opus`); depth and cost are tuned per agent with `effort` rather than by switching to a smaller model. One model family also keeps the whole pipeline in one prompt-cache namespace.
 
-Counts cover the 69 core agents and 10 generation templates (79 files).
+Counts cover the 71 core agents and 10 generation templates (81 files).
 
 | Effort | Agents | Rationale |
 |------|--------|-----------|

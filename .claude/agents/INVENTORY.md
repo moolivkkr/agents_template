@@ -28,6 +28,8 @@ Complete index of all agents in the SDLC pipeline.
 | Verify specs are complete | `spec_verifier` | `/plan` |
 | Validate BRD matches specs | `brd_spec_reconciler` | `/plan` (after spec_verifier) |
 | Generate architecture diagrams | `architecture_orchestrator` | `/init` (after guidelines) |
+| Build a small, low-risk phase | `phase_builder` | `/direct` |
+| Review a small, low-risk phase | `phase_reviewer` | `/direct` |
 | Write backend code | `backend_developer` | `/develop` |
 | Write API layer code | `api_developer` | `/develop` |
 | Design database schema | `database_agent` | `/develop` |
@@ -150,6 +152,7 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
 
 | Agent | Model/effort | Input | Output | Notes |
 |---|---|---|---|---|
+| `phase_builder` | opus/medium | BRD index, phase page, guidelines | source, tests, manifest.json | Direct track: one small phase, code and tests |
 | `backend_developer` | opus/high | guidelines, phase specs | backend source code | Template: .claude/agents/generated/ |
 | `api_developer` | opus/high | guidelines, phase specs | API layer code | Template: .claude/agents/generated/ |
 | `database_agent` | opus/high | guidelines, phase specs | schema design | Template: .claude/agents/generated/ |
@@ -183,6 +186,7 @@ All agents are **plugin-agnostic** — they read `.claude/agents/plugins/<plugin
 | `accessibility_auditor` | opus/high | built UI, wireframes | accessibility_audit.md (+ .json) | WCAG-AA pass/fail per rule against the BUILT UI (axe/keyboard/contrast/ARIA); runs in /develop UI phases |
 | `ui_standards_auditor` | opus/high | running web + RN app, wireframes, stitch.json | ui_standards_audit.md (+ .json) + ui_standards_stitch_requests.json | Every page vs design standards + its Stitch baseline; maintains all-pages Stitch coverage; routes drift → developers, gaps → Stitch |
 | `mobile_platform_auditor` | opus/high | native config, device, mobile_e2e_results | mobile_platform_audit.md (+ .json) | VoiceOver/TalkBack + touch targets + text scale, permissions, secure storage, cleartext/ATS, deep links, iOS/Android parity; runs in /develop mobile phases |
+| `phase_reviewer` | opus/high | requirements, phase diff, running app | phase_review.md (+ .json) | Direct track: the one combined review |
 | `code_quality_verifier` | opus/high | guidelines, manifest | quality_gate_verification.md | TODO/stub/secret/import checks |
 | `design_quality_reviewer` | opus/medium | wireframes, guidelines | design quality report | UI spec quality validation |
 | `dependency_scanner` | opus/low | guidelines | dependency scan results | CVE detection, license compliance |
@@ -347,6 +351,7 @@ debate team (on-demand, any pipeline):
 | `/discuss` | phase_assumptions_analyzer -> decision_researcher (parallel, one per question) |
 | `/map` | codebase_mapper (parallel: tech + architecture + quality + concerns) |
 | `/plan` | project_planner -> spec_writer (parallel) -> ux_designer -> design_quality_reviewer -> spec_verifier -> brd_spec_reconciler -> plan_goal_verifier -> adr_agent |
+| `/direct` | small, low-risk phases: phase_builder -> direct-track.py verify + phase_reviewer (parallel) -> verify-gate.sh |
 | `/develop` | (canonical: `/develop-orchestrator`) W1 backend_audit_agent [+ ui_audit_agent] -> W2 database_agent -> migration_agent -> backend_developer -> api_developer -> [ui_developer ∥ mobile_developer] -> W3 (parallel) unit_test_agent · integration_test_agent · [ui_test_agent ->] e2e_orchestrator · [mobile_test_agent -> mobile_e2e_orchestrator] -> W3v test_runner -> W4 (parallel) code_reviewer_I · code_reviewer_II · security_reviewer · dependency_scanner · code_quality_verifier · [tenant_isolation_verifier] · [accessibility_auditor] · [mobile_platform_auditor] · [ui_standards_auditor] · [migration_safety_reviewer] · [breaking_change_reviewer] · spec_impl_reconciler · spec_test_reconciler · acceptance_test_agent -> documentation_agent |
 | `/test` | test_runner, e2e_orchestrator, mobile_e2e_orchestrator (--mobile), performance_agent, system_test_agent, manual_test_agent (flag-dependent) |
 | `/design` | parent drives Stitch (generate/edit) -> approval (owner; design_quality_reviewer in render-approval mode under --auto) -> ux_designer normalizes the approved render -> design_quality_reviewer (BLOCKING gate); --source=wireframe: wireframe_generator -> ux_designer -> design_quality_reviewer |
@@ -371,10 +376,10 @@ debate team (on-demand, any pipeline):
 
 | Location | Count |
 |---|---|
-| Core agents (`.claude/agents/core/`) | 69 |
+| Core agents (`.claude/agents/core/`) | 71 |
 | Generation templates (`~/.claude/agents/templates/`) | 10 |
 | Generated agents (`.claude/agents/generated/`) | 0 in repo — populated at `/init` by `agent_factory` (gitignored) |
-| **Total agents (repo)** | **79** |
+| **Total agents (repo)** | **81** |
 
 | Category | Count |
 |---|---|

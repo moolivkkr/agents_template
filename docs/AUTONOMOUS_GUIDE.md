@@ -26,6 +26,12 @@ Command file: `.claude/commands/autonomous.md`.
 
 ## 2. The flow
 
+**Small, low-risk projects take the short way.** Step 0b asks eight yes/no questions about the phase (sign-in,
+secrets, customer data, payments, database, infrastructure, public contracts, unclear scope). If all are "no", each
+phase runs `/direct`: one page of framing, one builder, a scripted test re-run together with one combined review,
+then the gate. The gate checks the answers against what the phase changed. The one checkpoint and the stop on
+security findings are the same. Everything below describes the full track.
+
 ```
 Step 0   Pre-flight + hooks + run.json
 Step 1   /init --auto            BRD + IMPLEMENTATION_GUIDELINES + agents (gaps auto-researched)

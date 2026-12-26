@@ -174,6 +174,21 @@ If ANY critical check fails: **STOP** with specific fix instructions. Don't wast
 
 ---
 
+## Step 0b — Choose the track
+
+A small, clear, low-risk phase doesn't need the documents and reviewers below. Decide with `/direct` step 1
+(Skill `startup:direct`), before anything is written:
+
+- **`TRACK: direct`:** follow `/direct --auto --phase=N` for every phase in turn, and skip Steps 1 to 5 of this
+  file. Its checkpoint is the one human checkpoint. The rules above on `run.json`, sub-commands and supervised runs
+  still apply, with these step ids per phase: `frame` → `checkpoint` (phase 1 only) → `build` → `check` → `gate`.
+  Choose the track again at the start of each phase. After the last phase: `python3 .claude/hooks/direct-track.py verify
+  --phase <last>` covers every phase's requirements, so go straight to Step 7 instead of `/accept`.
+- **`TRACK: full`** (exit 2): continue with Step 1. A direct phase that turns out risky moves here as `/direct`
+  step 6 says.
+
+---
+
 ## Step 1 — Initialize (`/init --auto`)
 
 **Skip if:** `--skip_init` flag AND `docs/BRD.md` + `docs/IMPLEMENTATION_GUIDELINES.md` exist
@@ -690,7 +705,7 @@ RESUME_STEP=$(jq -r '.next_step' "$RUN")
 tmp=$(mktemp); jq --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '.active=true | .status="running" | .session_id=null | .updated=$now | del(.nudges,.last_nudged_update,.last_progress_fp,.stalled_reason,.reason)' "$RUN" > "$tmp" && mv "$tmp" "$RUN"
 ```
 
-**Step ids** (`step` = last completed, `next_step` = what runs next):
+**Step ids** (full track; Step 0b lists the direct ones) (`step` = last completed, `next_step` = what runs next):
 `preflight` → `init` → `map` → `discuss` → `plan` → `design` → `checkpoint` → `develop` →
 (per phase N ≥ 2: `map` → `discuss` → `plan` → `design` → [`checkpoint`] → `develop` → `verify`) →
 `deploy` → `accept` → `report`. Resuming at `checkpoint` re-presents the review, and never assumes

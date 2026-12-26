@@ -91,6 +91,7 @@ Full setup: [docs/IMPLEMENTATION_GUIDELINES.md](docs/IMPLEMENTATION_GUIDELINES.m
 | `/autonomous [--resume]` | Full pipeline init → map → discuss → plan → design → develop → accept with ONE human checkpoint; kept running by the autonomous-continue Stop hook (see docs/AUTONOMOUS_GUIDE.md) |
 | `/remember <fact>` | Record a Tier 0 ground-truth fact (retired/renamed component, hard constraint) — propagates to every session + subagent |
 | `/worklog` | Consolidate all phase artifacts into one human-readable ledger (`docs/WORKLOG.md`) — what was implemented, decided (and why), and pending, across every agent |
+| `/direct [--phase=N]` | Build a small, low-risk phase the short way (one builder, one combined review, scripted test re-run, gate). No sign-in, customer data, payments, database or infrastructure |
 | `/plan --phase=N` | Plan a phase before implementing |
 | `/develop --phase=N` | Implement a phase end-to-end |
 | `/recon` | Two-way reconcile requirements↔BRD↔TRD↔code↔tests. Bare = report drift only; `--fix=code` = specs win (code catch-up, alias `/converge`); `--fix=docs` = as-built wins (update docs, alias `/reconcile`) |
