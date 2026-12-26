@@ -34,7 +34,7 @@ def scan(f, root):
     d = {"brief": [], "read_brief": False, "again": {}, "docs": {}, "index": 0, "search": 0, "kb": 0.0, "turns": set(), "in": {}}
     uses, brief_docs, start = {}, {}, None
     for l in open(f, errors="replace"):
-        for m in re.findall(r"agent_state/graph/briefs/phase-\d+/\w+(?:-\d+)?\.md", l) if "BRIEF " in l else []:
+        for m in re.findall(r"agent_state/(?:graph/briefs/phase-\d+|phases/\d+/briefs)/\w+(?:-\d+)?\.md", l) if "BRIEF " in l else []:
             if m not in d["brief"] and not d["read_brief"]:
                 d["brief"].append(m)
         try:
@@ -54,7 +54,7 @@ def scan(f, root):
             n, i = uses[b["tool_use_id"]]
             t = text(b.get("content")); d["kb"] += len(t) / 1000
             s = i.get("command", "") + i.get("file_path", "")
-            if "briefs/phase-" in s:
+            if re.search(r"briefs/(?:phase-\d+/)?\w+(?:-\d+)?\.md", s):
                 d["read_brief"] = True
                 for m in re.finditer(r"## (docs/\S+\.md)( \(lines)?", t):
                     if not m.group(2):
