@@ -1,10 +1,11 @@
 # How efficient is the full process? Measured 2026-12-26
 
-**Result: the reworked process built the same product in about the same time, at two and a half times the cost, with no
-clear gain in quality.** Agents look things up better than before, but each one is also handed about twice
-as much text at the start, and more than twice as many agents ran. The main cause was one design decision that was wrong in the plan: it was debated
-three times and led to rounds of fixes. The rules now limit such repeats, and planning now tests such rules first. In single-agent
-tests the new planning rules caught this decision every time. No full build has used them yet.
+**Result: with rules tested during planning, the third build of the same product cost $42.53 and took 82 minutes. The second cost
+$78.02 and took 105.** It needed no debate, and reviewers found no wrong calculation. It still cost more than the first build (about
+$31), which used fewer agents. About 13 of its 82 minutes were wasted waiting, which is now fixed in the rules but not tried in a build.
+Each build ran once.
+
+The first part of this report compares the first two builds and explains why the second was so expensive. The third build follows.
 
 ## What was compared
 
@@ -126,6 +127,52 @@ change. The same re-review ran three times each way, on code with four planted b
 It saved nothing: choosing the parts takes extra steps, and most of the cost is proving findings. It was removed. The change
 under review was large here, so a small one could behave differently.
 
+## The third build: did the new rules help?
+
+Built from the same product brief, this time from the start, so that planning used the new rules too.
+
+| | First | Second | Third |
+|---|---|---|---|
+| Approved plan to passed gate | 98 min | 105 min | **82 min** |
+| Cost of the build | about $31 (estimated) | $78.02 | **$42.53** |
+| Agent runs | 22 | 49 | 32 |
+| Average cost of an agent run (estimated) | $1.17 | $1.38 | $1.07 |
+| Debates about the number rule | 0 | 3 | **0** |
+| Look-ups that could use the index and did | 16% | 49% | 51% |
+| 38 fixed checks of the finished app | 38 pass | 38 pass | 38 pass |
+| Lines of app code | 625 | 562 | 581 |
+
+Planning, from the brief to a plan ready for approval, cost $22.13 and took 36 minutes. An earlier full planning run with the old rules
+cost $21.05 and took 28.5 minutes. About 3 of the 36 minutes repeat work lost to a refused command.
+
+| Stage (estimated) | Second | Third |
+|---|---|---|
+| Main session | $12.2 | $6.5 |
+| Checks before coding | $3.5 | $1.4 |
+| Code | $4.6 | $3.5 |
+| Writing and running tests | $9.0 | $5.4 |
+| First reviews | $12.5 | $9.6 |
+| Debates | $12.4 | $0 |
+| Fixes, re-reviews, re-runs, gate | $25.5 | $14.3 |
+
+- **The number rule was right the first time.** The plan compared five methods on 62,039 calculations and chose exact fractions. A
+  reviewer then compared the finished code with its own model 567,347 times and found no difference.
+- **The specifications are half as long** (about 8,800 words against 17,500), with 97 test cases against 176, and all 13 features are covered.
+- **The code follows the house style:** the names, folders and formatting that the guidelines set.
+
+**What still went wrong**
+
+- **13 minutes of waiting.** A safety check refused a delete command in the test runner's own script, and the runner stopped after 25
+  seconds. The agent started beside it kept checking for the missing results for 12 minutes. Now an agent leaves out a refused step it
+  doesn't need, and no agent is started to wait for another's file.
+- **A 6-minute run** that proved the browser tests can fail, one fault after another. These now run at the same time.
+- **A last check that found one more layout fault,** a minus sign cut off in extreme results on a very narrow screen. It was a real fault, but
+  that check, the second fix round and the second check took the last 28 minutes and about $8.
+- **Planning stopped once** because an agent tried to stop its server by name, which isn't allowed. Agents now stop only the servers they started.
+
+**What this doesn't prove.** The third build had its own plan, so part of the drop can be luck. The debates and most of the fix rounds they
+caused are the part that can be traced to the new rules.
+
 ## The index, agent by agent
 
 141 separate runs of single agents and commands ($307) found and fixed places where the index wasn't used. For the agents and
@@ -244,12 +291,10 @@ Never run: `brd_analyzer`, `brd_interviewer`, `brd_writer` (these run only insid
 
 ## Limits
 
-- One build each, from different plans, so differences of a few minutes or dollars mean nothing. The large gap in cost comes from
+- One build each, from different plans, so differences of a few minutes or dollars mean nothing. The large gaps in cost come from
   causes that can be named, but another build could avoid them by luck.
 - A calculator has no server, database, sign-in or tenants. Those steps were tried on the large project one agent at a time, not in a full build.
-- The new rules are covered by tests, by wording or by single-agent runs (two or three each way, on one decision in one project), not by a build.
-  No time or cost saving for a build is claimed.
+- The planning rules were tried in one build and in single-agent runs. The fixes made after the third build are covered only by tests and wording.
 - Phases 2 and 3 of the calculator weren't rebuilt.
 
-To settle whether the process is now cheaper, build one approved plan with the old and the new rules at the same time. That
-would cost roughly $30–50 per build if the new rules work, and up to $80 if they don't.
+To measure the saving exactly, one approved plan would have to be built with the old and the new rules side by side.

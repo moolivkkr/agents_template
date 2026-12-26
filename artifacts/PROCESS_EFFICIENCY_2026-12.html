@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>How efficient is the full process? Measured 2026-12-26</title><style>body{font:16px/1.55 system-ui;max-width:900px;margin:40px auto;padding:0 16px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #ccc;padding:6px}</style></head><body>
 <h1>How efficient is the full process? Measured 2026-12-26</h1>
-<p><strong>Result: the reworked process built the same product in about the same time, at two and a half times the cost, with no
-clear gain in quality.</strong> Agents look things up better than before, but each one is also handed about twice
-as much text at the start, and more than twice as many agents ran. The main cause was one design decision that was wrong in the plan: it was debated
-three times and led to rounds of fixes. The rules now limit such repeats, and planning now tests such rules first. In single-agent
-tests the new planning rules caught this decision every time. No full build has used them yet.</p>
+<p><strong>Result: with rules tested during planning, the third build of the same product cost $42.53 and took 82 minutes. The second cost
+$78.02 and took 105.</strong> It needed no debate, and reviewers found no wrong calculation. It still cost more than the first build (about
+$31), which used fewer agents. About 13 of its 82 minutes were wasted waiting, which is now fixed in the rules but not tried in a build.
+Each build ran once.</p>
+<p>The first part of this report compares the first two builds and explains why the second was so expensive. The third build follows.</p>
 <h2>What was compared</h2>
 <p>Two builds of phase 1 of the same calculator (a web app, four operations, keyboard, accessibility), each with every step
 of the process: tests on all levels, separate reviewers, acceptance, reconciliation in both directions, and the gate.
@@ -255,6 +255,134 @@ change. The same re-review ran three times each way, on code with four planted b
 </table>
 <p>It saved nothing: choosing the parts takes extra steps, and most of the cost is proving findings. It was removed. The change
 under review was large here, so a small one could behave differently.</p>
+<h2>The third build: did the new rules help?</h2>
+<p>Built from the same product brief, this time from the start, so that planning used the new rules too.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>First</th>
+<th>Second</th>
+<th>Third</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Approved plan to passed gate</td>
+<td>98 min</td>
+<td>105 min</td>
+<td><strong>82 min</strong></td>
+</tr>
+<tr>
+<td>Cost of the build</td>
+<td>about $31 (estimated)</td>
+<td>$78.02</td>
+<td><strong>$42.53</strong></td>
+</tr>
+<tr>
+<td>Agent runs</td>
+<td>22</td>
+<td>49</td>
+<td>32</td>
+</tr>
+<tr>
+<td>Average cost of an agent run (estimated)</td>
+<td>$1.17</td>
+<td>$1.38</td>
+<td>$1.07</td>
+</tr>
+<tr>
+<td>Debates about the number rule</td>
+<td>0</td>
+<td>3</td>
+<td><strong>0</strong></td>
+</tr>
+<tr>
+<td>Look-ups that could use the index and did</td>
+<td>16%</td>
+<td>49%</td>
+<td>51%</td>
+</tr>
+<tr>
+<td>38 fixed checks of the finished app</td>
+<td>38 pass</td>
+<td>38 pass</td>
+<td>38 pass</td>
+</tr>
+<tr>
+<td>Lines of app code</td>
+<td>625</td>
+<td>562</td>
+<td>581</td>
+</tr>
+</tbody>
+</table>
+<p>Planning, from the brief to a plan ready for approval, cost $22.13 and took 36 minutes. An earlier full planning run with the old rules
+cost $21.05 and took 28.5 minutes. About 3 of the 36 minutes repeat work lost to a refused command.</p>
+<table>
+<thead>
+<tr>
+<th>Stage (estimated)</th>
+<th>Second</th>
+<th>Third</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Main session</td>
+<td>$12.2</td>
+<td>$6.5</td>
+</tr>
+<tr>
+<td>Checks before coding</td>
+<td>$3.5</td>
+<td>$1.4</td>
+</tr>
+<tr>
+<td>Code</td>
+<td>$4.6</td>
+<td>$3.5</td>
+</tr>
+<tr>
+<td>Writing and running tests</td>
+<td>$9.0</td>
+<td>$5.4</td>
+</tr>
+<tr>
+<td>First reviews</td>
+<td>$12.5</td>
+<td>$9.6</td>
+</tr>
+<tr>
+<td>Debates</td>
+<td>$12.4</td>
+<td>$0</td>
+</tr>
+<tr>
+<td>Fixes, re-reviews, re-runs, gate</td>
+<td>$25.5</td>
+<td>$14.3</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The number rule was right the first time.</strong> The plan compared five methods on 62,039 calculations and chose exact fractions. A
+  reviewer then compared the finished code with its own model 567,347 times and found no difference.</li>
+<li><strong>The specifications are half as long</strong> (about 8,800 words against 17,500), with 97 test cases against 176, and all 13 features are covered.</li>
+<li><strong>The code follows the house style:</strong> the names, folders and formatting that the guidelines set.</li>
+</ul>
+<p><strong>What still went wrong</strong></p>
+<ul>
+<li><strong>13 minutes of waiting.</strong> A safety check refused a delete command in the test runner's own script, and the runner stopped after 25
+  seconds. The agent started beside it kept checking for the missing results for 12 minutes. Now an agent leaves out a refused step it
+  doesn't need, and no agent is started to wait for another's file.</li>
+<li><strong>A 6-minute run</strong> that proved the browser tests can fail, one fault after another. These now run at the same time.</li>
+<li><strong>A last check that found one more layout fault,</strong> a minus sign cut off in extreme results on a very narrow screen. It was a real fault, but
+  that check, the second fix round and the second check took the last 28 minutes and about $8.</li>
+<li><strong>Planning stopped once</strong> because an agent tried to stop its server by name, which isn't allowed. Agents now stop only the servers they started.</li>
+</ul>
+<p><strong>What this doesn't prove.</strong> The third build had its own plan, so part of the drop can be luck. The debates and most of the fix rounds they
+caused are the part that can be traced to the new rules.</p>
 <h2>The index, agent by agent</h2>
 <p>141 separate runs of single agents and commands ($307) found and fixed places where the index wasn't used. For the agents and
 commands that ran more than once, input tokens spent on missed look-ups fell from <strong>11.6% to 4.4%</strong>. In the table, "first" and "last" are that share in the first and
@@ -1291,13 +1419,11 @@ holds the requirements and decisions in full and the specification as line range
 <code>capability_flow_mapper</code>, <code>workflow_synthesizer</code> and the three <code>product_*_researcher</code> agents.</p>
 <h2>Limits</h2>
 <ul>
-<li>One build each, from different plans, so differences of a few minutes or dollars mean nothing. The large gap in cost comes from
+<li>One build each, from different plans, so differences of a few minutes or dollars mean nothing. The large gaps in cost come from
   causes that can be named, but another build could avoid them by luck.</li>
 <li>A calculator has no server, database, sign-in or tenants. Those steps were tried on the large project one agent at a time, not in a full build.</li>
-<li>The new rules are covered by tests, by wording or by single-agent runs (two or three each way, on one decision in one project), not by a build.
-  No time or cost saving for a build is claimed.</li>
+<li>The planning rules were tried in one build and in single-agent runs. The fixes made after the third build are covered only by tests and wording.</li>
 <li>Phases 2 and 3 of the calculator weren't rebuilt.</li>
 </ul>
-<p>To settle whether the process is now cheaper, build one approved plan with the old and the new rules at the same time. That
-would cost roughly $30–50 per build if the new rules work, and up to $80 if they don't.</p>
+<p>To measure the saving exactly, one approved plan would have to be built with the old and the new rules side by side.</p>
 </body></html>
