@@ -5,6 +5,9 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; cd "$ROOT"
 fail=0; n=0
+# Read all input before matching: `writer | grep -q` closes the pipe early, and under pipefail Linux reports
+# the writer's SIGPIPE as a failure.
+match_all() { local t; t="$(cat)"; grep "$@" <<<"$t"; }
 ok() { n=$((n+1)); if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=$((fail+1)); fi; }
 names_all() { local t; t="$(cat)"; for w in sdlc-graph.py consumers impact flow possible_callers; do [[ "$t" == *"$w"* ]] || { echo "  missing: $w"; return 1; }; done; }
 
@@ -23,8 +26,8 @@ mkdir -p "$W/bare"
 ok "SessionStart: silent where the index is not installed" '[ -z "$(cd "$W/bare" && bash "$ROOT/.claude/hooks/inject-project-facts.sh")" ]'
 card() { (cd "$1" && printf '{"hook_event_name":"SubagentStart","agent_id":"a%s","agent_type":"%s","cwd":"."}' "$RANDOM" "$2" | python3 "$ROOT/.claude/hooks/agent-budget.py"); }
 for t in general-purpose Explore Plan; do ok "SubagentStart: $t gets the rule" 'card "$W/p" '"$t"' | names_all'; done
-ok "SubagentStart: a framework agent is not told twice" '! card "$W/p" code_reviewer_I | grep -q "CODE INDEX"'
-ok "SubagentStart: nothing where the index is not installed" '! card "$W/bare" general-purpose | grep -q "CODE INDEX"'
+ok "SubagentStart: a framework agent is not told twice" '! card "$W/p" code_reviewer_I | match_all -q "CODE INDEX"'
+ok "SubagentStart: nothing where the index is not installed" '! card "$W/bare" general-purpose | match_all -q "CODE INDEX"'
 ok "CLAUDE.md template carries the rule" 'names_all < .claude/templates/CLAUDE.md.template'
 for c in diagnose:flow hotfix:impact review:consumers; do
   ok "/${c%%:*} uses ${c##*:}" 'grep -q "sdlc-graph.py '"${c##*:}"'\|sdlc-graph.py.*'"${c##*:}"'" .claude/commands/'"${c%%:*}"'.md'
@@ -56,7 +59,7 @@ ok "gate: final claims are requirements, and a refuted requirement still blocks"
 Q="$W/q"; mkdir -p "$Q/.claude/hooks" "$Q/agent_state/phases/1" "$Q/e2e"; cp .claude/hooks/*.py "$Q/.claude/hooks/"; git -C "$Q" init -q; echo x > "$Q/a"; git -C "$Q" add a; git -C "$Q" -c user.name=t -c user.email=t@t commit -qm a
 git -C "$Q" rev-parse HEAD > "$Q/agent_state/phases/1/base_sha"; awk '/^### Before 3v/{s=1} s&&/^```$/{exit} f{print} s&&/^```bash/{f=1}' .claude/commands/develop-orchestrator.md > "$W/early.sh"
 early() { git -C "$Q" add -A; (cd "$Q" && PHASE=1 bash "$W/early.sh"); }
-ok "early check: a skip without a reason in a new test is reported" 'printf "test.skip(\"TC-E2E-10101 x\", () => {});\n" > "$Q/e2e/a.spec.ts"; early | grep -q "added_skip e2e/a.spec.ts:1"'
+ok "early check: a skip without a reason in a new test is reported" 'printf "test.skip(\"TC-E2E-10101 x\", () => {});\n" > "$Q/e2e/a.spec.ts"; early | match_all -q "added_skip e2e/a.spec.ts:1"'
 ok "early check: with a dated reason it prints nothing" 'printf "// TEST-CHANGE 2026-12-26 phase 1: this browser has no such setting to emulate (spec: TC-E2E-10101)\ntest.skip(\"TC-E2E-10101 x\", () => {});\n" > "$Q/e2e/a.spec.ts"; [ -z "$(early)" ]'
 # one component per agent: full text for its own spec, a map with line ranges for the rest
 printf '# Spec: Orders\n\nCovers FR-001.\n\n## Rules\norders text\n' > "$B/docs/design/phases/1/specs/orders.md"; printf '# Spec: Billing\n\nCovers FR-002.\n\n## Totals\nbilling text\n' > "$B/docs/design/phases/1/specs/billing.md"
@@ -65,11 +68,11 @@ spawn() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreT
 start() { printf '{"hook_event_name":"SubagentStart","session_id":"s","agent_type":"%s"}' "$1" | CLAUDE_PROJECT_DIR="$B" python3 "$B/.claude/hooks/agent-brief.py"; }
 BD="$B/agent_state/graph/briefs/phase-1"; spawn spec_verifier "Verify docs/design/phases/1/specs/orders.md"
 ok "scoped brief: own spec and requirement in full, the rest of the phase as a map" '
-  start spec_verifier | grep -q "spec_verifier__orders" && T=$(cat "$BD"/spec_verifier__orders_*.md) && grep -q "orders text" <<<"$T" && grep -q "alpha" <<<"$T" && ! grep -q "billing text\|beta requirement\|gamma requirement" <<<"$T" &&
+  start spec_verifier | match_all -q "spec_verifier__orders" && T=$(cat "$BD"/spec_verifier__orders_*.md) && grep -q "orders text" <<<"$T" && grep -q "alpha" <<<"$T" && ! grep -q "billing text\|beta requirement\|gamma requirement" <<<"$T" &&
   grep -q "^5-7   Totals" <<<"$T" && grep -q "FR-002: Two" <<<"$T" && grep -q "FR-003: Three" <<<"$T"'
 spawn spec_verifier "Verify docs/design/phases/1/specs/billing.md"
 ok "scoped brief: agents with one role that start together are each offered both, to take their own" 'start spec_verifier > "$W/o"; grep -q "Take the ONE brief" "$W/o" && grep -q spec_verifier__orders "$W/o" && grep -q spec_verifier__billing "$W/o"'
-ok "scoped brief: a developer gets its whole spec, not only the sections with test rows" 'spawn backend_developer "Build specs/billing.md"; cat "$BD"/backend_developer__billing_*.md | grep -q "billing text"'
+ok "scoped brief: a developer gets its whole spec, not only the sections with test rows" 'spawn backend_developer "Build specs/billing.md"; cat "$BD"/backend_developer__billing_*.md | match_all -q "billing text"'
 # a component's brief: table rows and decisions about other things become one line each, its own stay in full
 L="$W/l"; mkdir -p "$L/docs/design/phases/1/specs"; python3 - "$L" <<'PY'
 import sys
@@ -93,14 +96,14 @@ import sys
 open(sys.argv[1] + "/docs/design/phases/1/specs/ledger.md", "w").write("# Spec: Ledger\n\nCovers FR-001.\n\n## Rules\nrule-text\n" + "long rule text here\n" * 6000 + "\n## Tests\n| ID | Case |\n|---|---|\n| TC-UNIT-10001 | row-one |\n| TC-UNIT-10002 | row-two |\n\n## After\nafter-text\n")
 PY
 ok "scoped brief: test rows of a long spec are listed by line for the code reviewers, quoted for the test check" 'T=$(lb code_reviewer_I "Component: ledger"); grep -q rule-text <<<"$T" && grep -q after-text <<<"$T" && ! grep -q row-one <<<"$T" && grep -q "TC-UNIT-10001 to TC-UNIT-10002" <<<"$T" && U=$(lb spec_test_reconciler "Component: ledger") && grep -q row-two <<<"$U"'
-ok "brief command: says to open the parts with Read, one call per file, because two parts in one shell command are cut off" 'python3 .claude/hooks/sdlc-graph.py brief --root "$L" --phase 1 --agents main_session | grep -q "one call per file.*cut off"'
+ok "brief command: says to open the parts with Read, one call per file, because two parts in one shell command are cut off" 'python3 .claude/hooks/sdlc-graph.py brief --root "$L" --phase 1 --agents main_session | match_all -q "one call per file.*cut off"'
 ok "scoped brief: over the size limit a reviewer gets its spec as line ranges and its own requirements in full; the test check is unchanged" 'export SDLC_REVIEW_BRIEF_CHARS=60000; T=$(lb code_reviewer_I "Component: ledger"); U=$(lb spec_test_reconciler "Component: ledger"); unset SDLC_REVIEW_BRIEF_CHARS; ! grep -q "| rule-text" <<<"$T" && grep -qE "^[0-9]+-[0-9]+ +Rules" <<<"$T" && grep -q "| alpha" <<<"$T" && ! grep -q "| beta" <<<"$T" && grep -q "| rule-text" <<<"$U"'
 ok "whole-phase brief: every decision and table row is quoted" 'T=$(lb code_reviewer_I "Review phase 1"); grep -q "unrelated-text2" <<<"$T" && grep -q other-row <<<"$T"'
 # a developer in its own worktree: queries answer from its own code, its brief has full paths
 ( cd "$B" && git init -q . && printf 'agent_state/\n' > .gitignore && git add -A && git -c user.name=t -c user.email=t@t commit -qm x && git worktree add -q --detach agent_state/phases/1/tasks/t-1 )
 WT="$B/agent_state/phases/1/tasks/t-1"; printf 'def only_here():\n    return 1\n\n\ndef user():\n    return only_here()\n' > "$WT/w.py"
 q() { (cd "$1"; CLAUDE_PROJECT_DIR="$B" python3 "$B/.claude/hooks/sdlc-graph.py" consumers only_here 2>&1); }
-ok "worktree: the index answers from the worktree the command runs in, and the main checkout does not see it" 'q "$WT" | grep -q "w.py:6" && ! q "$B" | grep -q "w.py" && mkdir -p "$WT/sub" && q "$WT/sub" | grep -q "w.py:6"'
+ok "worktree: the index answers from the worktree the command runs in, and the main checkout does not see it" 'q "$WT" | match_all -q "w.py:6" && ! q "$B" | match_all -q "w.py" && mkdir -p "$WT/sub" && q "$WT/sub" | match_all -q "w.py:6"'
 spawn api_developer "Build specs/orders.md. WORKING DIRECTORY: $WT."
 ok "worktree: the agent gets its brief by full path and is told to query its own code" 'start api_developer > "$W/o"; F=$(jq -r .hookSpecificOutput.additionalContext "$W/o" | grep -o "[^ ]*/briefs/phase-1/api_developer__[^ ]*\.md" | head -1); [ "${F#/}" != "$F" ] && [ -f "$F" ] && grep -q "cd $WT && python3" "$W/o"'
 spawn unit_test_agent "Test FR-001 to FR-002"
@@ -120,8 +123,8 @@ assert f("Component: billing. Review the code")[0] == ["docs/design/phases/1/spe
 assert f("Component: shipping. Review the code")[0] == []
 PY
 )'
-ok "reviewers that compare with the specs hold them when they are short" '(cd "$B"; for r in code_reviewer_II spec_test_reconciler; do python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents $r | grep -q "HOLDS in full: .*specs/billing.md.*specs/orders.md" || exit 1; done)'
-ok "short project documents are quoted, long ones become line ranges" '(cd "$B"; b() { python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents spec_impl_reconciler; }; b | grep -q "HOLDS in full: .*phase_context.md" || exit 1
+ok "reviewers that compare with the specs hold them when they are short" '(cd "$B"; for r in code_reviewer_II spec_test_reconciler; do python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents $r | match_all -q "HOLDS in full: .*specs/billing.md.*specs/orders.md" || exit 1; done)'
+ok "short project documents are quoted, long ones become line ranges" '(cd "$B"; b() { python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents spec_impl_reconciler; }; b | match_all -q "HOLDS in full: .*phase_context.md" || exit 1
   cp docs/design/phases/1/phase_context.md "$W/ctx"; for i in $(seq 1 700); do echo "a long line of context to pass the limit of a short document"; done >> docs/design/phases/1/phase_context.md; b > "$W/o"; cp "$W/ctx" docs/design/phases/1/phase_context.md; grep -q "line ranges for: .*phase_context.md" "$W/o")'
 # agents that need only a part of a document get that part and the document's map
 N="$W/narrow"; mkdir -p "$N/docs/design/phases/1/specs" "$N/agent_state/phases/1/reports"; ( cd "$N"; git init -q
@@ -132,11 +135,11 @@ N="$W/narrow"; mkdir -p "$N/docs/design/phases/1/specs" "$N/agent_state/phases/1
 nb() { python3 .claude/hooks/sdlc-graph.py brief --root "$N" --phase 1 --agents "$1" --focus "$2" | tr ' ' '\n' | grep briefs/ | sed "s#^#$N/#" | xargs cat; }
 ok "brief: the dependency scan gets the sections about packages, and a map of the rest" 'T=$(nb dependency_scanner "Phase 1"); grep -q pinned-versions <<<"$T" && grep -q "scripts of a package" <<<"$T" && ! grep -q naming-text <<<"$T" && grep -q "Map of docs/IMPLEMENTATION_GUIDELINES.md" <<<"$T"'
 ok "brief: the browser run gets its test rows and a map of the spec, even when its prompt names the spec" 'T=$(nb e2e_orchestrator "Run specs/screen.md"); grep -q row-text <<<"$T" && ! grep -q "| rule-text" <<<"$T" && grep -q "Map of docs/design/phases/1/specs/screen.md" <<<"$T"'
-ok "brief: a first security review gets the phase rules in full" 'nb security_reviewer "Security review of phase 1" | grep -q ctx-rule; r1=$?; touch "$N/agent_state/phases/1/reports/security_review.md"; [ $r1 = 0 ] && nb security_reviewer "Security review of phase 1" | grep -q ctx-rule'
+ok "brief: a first security review gets the phase rules in full" 'nb security_reviewer "Security review of phase 1" | match_all -q ctx-rule; r1=$?; touch "$N/agent_state/phases/1/reports/security_review.md"; [ $r1 = 0 ] && nb security_reviewer "Security review of phase 1" | match_all -q ctx-rule'
 ok "brief: a security re-review gets the changes since the first one and a map of the rules" 'T=$(nb security_reviewer "Wave 5v re-review of phase 1"); ! grep -q ctx-rule <<<"$T" && grep -q "Map of docs/design/phases/1/phase_context.md" <<<"$T" && grep -q "later.txt" <<<"$T" && ! grep -q "a.txt" <<<"$T"'
-ok "brief: a security re-review without a known start commit still gets the rules in full" 'rm "$N/agent_state/phases/1/wave4_sha"; nb security_reviewer "Wave 5v re-review of phase 1" | grep -q ctx-rule'
-ok "split: a small phase is one group; a large one is split with every spec in exactly one group" '(cd "$B"; python3 .claude/hooks/sdlc-graph.py split --phase 1 | grep -q "1 group" && [ "$(python3 .claude/hooks/sdlc-graph.py split --phase 1 --tokens 20 | grep -c "^group")" = 2 ])'
-ok "brief hook: says which documents the brief holds, before the agent opens anything" 'start spec_verifier | grep -q "HOLDS in full: .*specs/billing.md"'
+ok "brief: a security re-review without a known start commit still gets the rules in full" 'rm "$N/agent_state/phases/1/wave4_sha"; nb security_reviewer "Wave 5v re-review of phase 1" | match_all -q ctx-rule'
+ok "split: a small phase is one group; a large one is split with every spec in exactly one group" '(cd "$B"; python3 .claude/hooks/sdlc-graph.py split --phase 1 | match_all -q "1 group" && [ "$(python3 .claude/hooks/sdlc-graph.py split --phase 1 --tokens 20 | grep -c "^group")" = 2 ])'
+ok "brief hook: says which documents the brief holds, before the agent opens anything" 'start spec_verifier | match_all -q "HOLDS in full: .*specs/billing.md"'
 ok "main session brief: facts, and a map with line ranges instead of the documents" '(cd "$B"; python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents main_session >/dev/null; T=$(cat agent_state/graph/briefs/phase-1/main_session.md); grep -q "Map of docs/BRD.md" <<<"$T" && grep -q "^5-7   Totals" <<<"$T" && ! grep -q "billing text\|alpha" <<<"$T")'
 ok "index usage: a words search in the documents is a miss, a pattern or a count is not" 'python3 - <<PY
 import importlib.util
@@ -148,18 +151,18 @@ assert k("grep -rnE \"^. TC-[A-Z0-9]+\" docs/BRD.md") == ["pattern"]
 assert k("grep -c FR-001 docs/BRD.md") == ["pattern"]
 PY'
 mkdir -p "$B/docs/design/phases/2"; printf '# Plan\n\nlater phase\n' > "$B/docs/design/phases/2/phase_context.md"; rm "$B/agent_state/graph/briefs/prepared.jsonl"
-ok "brief hook: the phase in the prompt wins over a later phase that already has documents" 'spawn brd_spec_reconciler "Reconcile phase 1"; start brd_spec_reconciler | grep -q "briefs/phase-1/brd_spec_reconciler.*in phase 1,"'
+ok "brief hook: the phase in the prompt wins over a later phase that already has documents" 'spawn brd_spec_reconciler "Reconcile phase 1"; start brd_spec_reconciler | match_all -q "briefs/phase-1/brd_spec_reconciler.*in phase 1,"'
 touch "$B/agent_state/phases/1/gate.passed"; mkdir -p "$B/agent_state/phases/2"; touch "$B/agent_state/phases/2/gate.passed"
-ok "brief hook: re-checking a phase whose gate has passed still gets its brief" 'spawn plan_goal_verifier "Re-check docs/design/phases/1/PHASE_PLAN.md"; start plan_goal_verifier | grep -q "briefs/phase-1/plan_goal_verifier"'
+ok "brief hook: re-checking a phase whose gate has passed still gets its brief" 'spawn plan_goal_verifier "Re-check docs/design/phases/1/PHASE_PLAN.md"; start plan_goal_verifier | match_all -q "briefs/phase-1/plan_goal_verifier"'
 rm -r "$B/agent_state/phases/1/gate.passed" "$B/agent_state/phases/2" "$B/docs/design/phases/2"
 rm "$B/agent_state/graph/briefs/prepared.jsonl"
 { echo "# Plan"; for i in $(seq 1 1500); do echo "line $i of a long plan, long enough to need several parts in the brief"; done; } > "$B/docs/design/phases/1/PHASE_PLAN.md"
 ok "brief: no part is long enough for a shell command to cut it off, and every line is there" '
-  hook plan_goal_verifier | grep -q "then agent_state/graph/briefs/phase-1/plan_goal_verifier-2.md to "; F=$(cd "$B" && ls agent_state/graph/briefs/phase-1/plan_goal_verifier*.md); [ "$(echo "$F" | wc -l)" -ge 4 ] && (cd "$B" && [ "$(wc -c $F | grep -v total | sort -n | tail -1 | awk "{print \$1}")" -lt 29000 ] && [ "$(cat $F | grep -c "of a long plan")" = 1500 ] && grep -q "What starts where: part 1" $F)'
+  hook plan_goal_verifier | match_all -q "then agent_state/graph/briefs/phase-1/plan_goal_verifier-2.md to "; F=$(cd "$B" && ls agent_state/graph/briefs/phase-1/plan_goal_verifier*.md); [ "$(echo "$F" | wc -l)" -ge 4 ] && (cd "$B" && [ "$(wc -c $F | grep -v total | sort -n | tail -1 | awk "{print \$1}")" -lt 29000 ] && [ "$(cat $F | grep -c "of a long plan")" = 1500 ] && grep -q "What starts where: part 1" $F)'
 mkdir -p "$B/agent_state/autonomous"; echo "{\"active\":true,\"status\":\"running\",\"phase\":1,\"next_step\":\"accept\"}" > "$B/agent_state/autonomous/run.json"
 ok "brief hook: none while /accept covers every phase" '[ -z "$(hook acceptance_test_agent)" ]'
 echo "{\"active\":true,\"status\":\"running\",\"phase\":0,\"next_step\":\"init\"}" > "$B/agent_state/autonomous/run.json"
-ok "brief hook: during /init (phase 0) the first phase 1 agents get one" 'hook phase_assumptions_analyzer | grep -q "BRIEF phase_assumptions_analyzer"'
+ok "brief hook: during /init (phase 0) the first phase 1 agents get one" 'hook phase_assumptions_analyzer | match_all -q "BRIEF phase_assumptions_analyzer"'
 rm "$B/agent_state/autonomous/run.json"; touch "$B/agent_state/phases/1/gate.passed"
 ok "every agent knows what to do after a refused command, and stops only its own servers" 'for f in $(grep -rl "BEGIN operating-contract" .claude/agents --include="*.md" --include="*.tmpl"); do grep -q "A refused command:" "$f" && grep -q "Stop only what you started" "$f" || { echo "$f"; exit 1; }; done'
 ok "develop: no agent waits for another agent's file" 'grep -q "Never tell an$" .claude/commands/develop-orchestrator.md && grep -q "starts after that agent has returned" .claude/commands/develop-orchestrator.md'
@@ -203,5 +206,5 @@ ok "index-usage: each kind of miss is counted once, by step; pattern, log and fr
   jq -e ".steps[0].step == \"7 review\" and .steps[0].misses == {\"no brief\":1,\"unread\":0,\"re-read\":0,\"whole\":1,\"text\":1,\"code\":1} and .total.used == 1" "$W/u.json" >/dev/null || { jq .steps "$W/u.json"; false; }'
 ok "index-usage: a result the log repeats is read once" '[ "$(jq .total.read_tok "$W/u.json")" -lt 1300 ]'
 ok "no agent carries the skill list (disallowedTools: Skill): 7,700 to 11,300 tokens on every turn, and no agent uses it" '
-  ( for f in .claude/agents/core/*.md .claude/agents/templates/*.tmpl; do sed -n "2,/^---$/p" "$f" | grep -qx "disallowedTools: Skill" || { echo "missing in $f"; exit 1; }; done )'
+  ( for f in .claude/agents/core/*.md .claude/agents/templates/*.tmpl; do sed -n "2,/^---$/p" "$f" | match_all -qx "disallowedTools: Skill" || { echo "missing in $f"; exit 1; }; done )'
 echo; echo "code-index-guidance: $((n-fail))/$n passed"; [ "$fail" -eq 0 ]

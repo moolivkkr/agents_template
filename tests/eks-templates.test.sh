@@ -264,6 +264,8 @@ touch "$S/healthy"
 : > "$S/calls"; out="$(cd "$SP" && PATH="$S/bin:$PATH" EKS_KUBECONFIG="$S/kube/config" GITHUB_ACTIONS=true SDLC_PROD_CONFIRM=demo-prod@abc123def456 scripts/k8s/deploy.sh prod </dev/null 2>&1)"; rc=$?
 grep -q 'prod confirmed by the approved GitHub Environment run' <<<"$out" && grep -q '^kubectl kustomize' "$S/calls" && ! grep -q 'kubectl apply' "$S/calls" \
   && ok "the matching CI confirmation passes; the (fake) render failure stops the deploy before apply (verdict FAILED)" || bad "matching CI confirmation: rc=$rc $out"
+mkdir -p "$S/nohome"; : > "$S/calls"; out="$(HOME="$S/nohome" dep scripts/k8s/deploy.sh prod)"; rc=$?
+[ $rc -ne 0 ] && grep -q 'prod needs a typed confirmation' <<<"$out" && ok "a machine without ~/.kube (a CI runner) gets past the kubeconfig check" || bad "no ~/.kube: rc=$rc $out"
 out="$(cd "$SP" && PATH="$S/bin:$PATH" EKS_KUBECONFIG="$HOME/.kube/sdlc-lab.json" scripts/k8s/deploy.sh staging </dev/null 2>&1)"; rc=$?
 [ $rc -ne 0 ] && grep -qE 'is the lab kubeconfig|current context' <<<"$out" && ok "staging refuses the lab kubeconfig" || bad "lab kubeconfig accepted: $out"
 out="$(cd "$SP" && PATH="$S/bin:$PATH" scripts/k8s/deploy.sh staging </dev/null 2>&1)"; rc=$?

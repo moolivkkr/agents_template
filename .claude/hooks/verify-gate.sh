@@ -609,7 +609,7 @@ else
     fi
   else
     while IFS= read -r b; do [ -n "$b" ] && fail "tc: ${b#BLOCKING: TC: }"; done < <(printf '%s\n' "$TC_OUT" | grep '^BLOCKING: ')
-    printf '%s\n' "$TC_OUT" | grep -q '^BLOCKING: ' || fail "sdlc-graph.py gate failed (exit $TC_RC) — run it by hand: python3 $SDLC_GRAPH gate --phase $PHASE --tc-only"
+    grep -q '^BLOCKING: ' <<<"$TC_OUT" || fail "sdlc-graph.py gate failed (exit $TC_RC) — run it by hand: python3 $SDLC_GRAPH gate --phase $PHASE --tc-only"
   fi
 fi
 

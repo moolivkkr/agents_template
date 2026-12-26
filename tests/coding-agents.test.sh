@@ -10,6 +10,9 @@ C="$ROOT/.claude"
 T="$C/agents/templates"
 A="$C/agents/core"
 PASS=0; FAIL=0
+# Read all input before matching: `writer | grep -q` closes the pipe early, and under pipefail Linux reports
+# the writer's SIGPIPE as a failure.
+match_all() { local t; t="$(cat)"; grep "$@" <<<"$t"; }
 ok()  { echo "  ✓ $1"; PASS=$((PASS+1)); }
 bad() { echo "  ✗ FAIL: $1"; FAIL=$((FAIL+1)); }
 check() { if [ "$1" = 0 ]; then ok "$2"; else bad "$2"; fi; }   # check <status> <label>
@@ -29,18 +32,18 @@ positive()    { local pat="$1"; shift; grep -nE "$pat" "$@" 2>/dev/null | grep -
 echo "── Coding templates: packs, ownership, existing code, build gate ─────────────────"
 for r in $CODING; do
   f="$T/$r.tmpl"
-  frontmatter "$f" | grep -q 'skills/security/secure-coding.md'
+  frontmatter "$f" | match_all -q 'skills/security/secure-coding.md'
   check $? "$r loads security/secure-coding.md (SEC-05)"
   grep -q '^## Ownership' "$f"
   check $? "$r has an Ownership section — one writer per artifact type (ARCH-03, DEV-05)"
   grep -qE 'audit_report(_ui)?\.md' "$f"
   check $? "$r reads the Wave 1 audit report before writing (DEV-04)"
-  dod "$f" | grep -qi 'build gate'
+  dod "$f" | match_all -qi 'build gate'
   check $? "$r has a build gate in its Definition of Done (DEV-02)"
   # The frontmatter packs must reach the body (Claude Code ignores skill_packs:) — _sync-contract.sh ran.
   miss=0
   for p in $(frontmatter "$f" | grep -oE 'skills/[A-Za-z0-9_./{}-]+\.md'); do
-    awk '/BEGIN reference-packs/,/END reference-packs/' "$f" | grep -qF "$p" || { miss=1; echo "      missing in reference-packs: $p"; }
+    awk '/BEGIN reference-packs/,/END reference-packs/' "$f" | match_all -qF "$p" || { miss=1; echo "      missing in reference-packs: $p"; }
   done
   check $miss "$r reference-packs block matches its skill_packs (run .claude/agents/_sync-contract.sh)"
 done
@@ -53,7 +56,7 @@ for r in api_developer backend_developer ui_developer mobile_developer; do
   check $? "$r stages only its own paths (DEV-04, parallel 2A.5/2A.6)"
 done
 for r in $ENVELOPE_USERS; do
-  frontmatter "$T/$r.tmpl" | grep -q 'skills/api/response-envelope.md'
+  frontmatter "$T/$r.tmpl" | match_all -q 'skills/api/response-envelope.md'
   check $? "$r loads api/response-envelope.md (ARCH-01, DEV-03)"
 done
 
@@ -116,18 +119,18 @@ grep -q 'DOWN files are \*\*optional\*\*' "$M" && grep -q 'never run automatical
 check $? "migration_agent: DOWN optional and never run automatically outside local (OPS-12, DEV-19)"
 grep -q 'CONCURRENTLY' "$M" && grep -q 'lock_timeout' "$M"
 check $? "migration_agent: CREATE INDEX CONCURRENTLY per tool + lock_timeout (SRE-02)"
-awk '/^## Registry/,/^## Build gate/' "$M" | grep -qE '^[[:space:]]+applied:'
+awk '/^## Registry/,/^## Build gate/' "$M" | match_all -qE '^[[:space:]]+applied:'
 [ $? -ne 0 ]; check $? "migration registry stores no per-environment applied state (DEV-19, OPS-12)"
-! frontmatter "$M" | grep -q 'reports/migration_safety.md'
+! frontmatter "$M" | match_all -q 'reports/migration_safety.md'
 check $? "migration_agent does not write migration_safety_reviewer's report path (ARCH-12)"
-frontmatter "$M" | grep -q 'migration_agent/manifest.json'
+frontmatter "$M" | match_all -q 'migration_agent/manifest.json'
 check $? "migration_agent declares its manifest for the next phase (ARCH-19)"
 
 echo "── UI hand-offs (ARCH-04, ARCH-08) ───────────────────────────────────────────────"
 U="$T/ui_developer.tmpl"
-frontmatter "$U" | awk '/required:/{f=1} /optional:/{f=0} f' | grep -q 'specs/api-contracts.md'
+frontmatter "$U" | awk '/required:/{f=1} /optional:/{f=0} f' | match_all -q 'specs/api-contracts.md'
 check $? "ui_developer binds to the as-built api-contracts.md (required input) (ARCH-04)"
-frontmatter "$U" | grep -q 'ui_developer/manifest.json'
+frontmatter "$U" | match_all -q 'ui_developer/manifest.json'
 check $? "ui_developer declares ui_developer/manifest.json as an output (ARCH-08)"
 miss=0; for k in route component testIDs states api_calls; do grep -q "\"$k\"" "$U" || { miss=1; echo "      manifest schema lacks \"$k\""; }; done
 check $miss "ui_developer's manifest schema has route, component, testIDs, states, api_calls (ARCH-08)"
@@ -190,7 +193,7 @@ hits="$(grep -nE '^[[:space:]]*USER[[:space:]]' "$D" | grep -vE 'USER[[:space:]]
 check $? "docker.md USER lines are numeric (lima rule 2)${hits:+ — $hits}"
 hits="$(grep -nE 'golang:1\.[0-9]+|go-version: *"?1\.[0-9]|postgres:1[0-9]-' "$D" "$C/skills/infrastructure/github-actions.md")"
 [ -z "$hits" ]; check $? "docker/CI skills take versions from the table, no literal Go/Postgres versions (OPS-08, OPS-07)${hits:+ — $hits}"
-awk '/services:/{f=1} f' "$C/skills/infrastructure/github-actions.md" | grep -qE '^[[:space:]]+ports:'
+awk '/services:/{f=1} f' "$C/skills/infrastructure/github-actions.md" | match_all -qE '^[[:space:]]+ports:'
 check $? "github-actions.md maps the Postgres service port so localhost:5432 is reachable"
 grep -q 'Commands and versions' "$A/deployment_agent.md" && grep -q 'Commands and versions' "$A/ci_cd_agent.md" && grep -q 'Runtime contract' "$A/deployment_agent.md"
 check $? "deployment_agent + ci_cd_agent read commands/versions (and the runtime contract) from the guidelines"

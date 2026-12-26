@@ -47,7 +47,7 @@ lab_prod_setup() {
   export KUBECONFIG="${PROD_KUBECONFIG:-$HOME/.kube/sdlc-lab-admin.yaml}"
   [ -f "$KUBECONFIG" ] || die "prod needs the admin kubeconfig: $KUBECONFIG not found (set PROD_KUBECONFIG)"
   local agent
-  agent="$(cd "$HOME/.kube" 2>/dev/null && pwd -P)/sdlc-lab.json"
+  agent="$(cd "$HOME/.kube" 2>/dev/null && pwd -P || true)/sdlc-lab.json"
   [ "$(cd "$(dirname "$KUBECONFIG")" && pwd -P)/$(basename "$KUBECONFIG")" != "$agent" ] \
     || die "prod is never deployed with the agent kubeconfig (sdlc-lab.json); use the admin kubeconfig"
 }
@@ -70,7 +70,7 @@ eks_setup() {
   # shellcheck source=/dev/null
   . "$f"
   BASE_URL="https://$APP_HOST"
-  if grep -vE '^[[:space:]]*(#|$)' "$f" | grep -qE '000000000000|example\.com|placeholder'; then
+  if grep -qE '000000000000|example\.com|placeholder' <<<"$(grep -vE '^[[:space:]]*(#|$)' "$f")"; then
     EKS_PLACEHOLDERS=1
   else
     EKS_PLACEHOLDERS=0
@@ -80,7 +80,7 @@ eks_kube_check() {  # call before any kubectl against staging/prod
   [ "$EKS_PLACEHOLDERS" = 0 ] || die "$OVERLAY/eks.env still has placeholder values: fill it from Terraform (scripts/k8s/eks-outputs.sh $ENV_NAME)"
   [ -n "${EKS_KUBECONFIG:-}" ] || die "set EKS_KUBECONFIG to a kubeconfig for $EKS_CLUSTER_NAME (aws eks update-kubeconfig --name $EKS_CLUSTER_NAME --region $AWS_REGION --kubeconfig <file>); the lab kubeconfig is never used for $ENV_NAME"
   local lab
-  lab="$(cd "$HOME/.kube" 2>/dev/null && pwd -P)/sdlc-lab.json"
+  lab="$(cd "$HOME/.kube" 2>/dev/null && pwd -P || true)/sdlc-lab.json"
   [ "$(cd "$(dirname "$EKS_KUBECONFIG")" && pwd -P)/$(basename "$EKS_KUBECONFIG")" != "$lab" ] || die "EKS_KUBECONFIG is the lab kubeconfig"
   export KUBECONFIG="$EKS_KUBECONFIG"
   local ctx
