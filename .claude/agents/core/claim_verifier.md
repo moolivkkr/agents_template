@@ -28,7 +28,8 @@ This is not a code review: other agents do that. Work on this claim only.
 
 0. `docs/PROJECT_FACTS.md` — **GROUND TRUTH.** Read before anything else. It lists retired/renamed components, hard constraints, and environment facts and OVERRIDES any conflicting assumption in this prompt, the specs, or your training. If your task references anything marked RETIRED/superseded there, STOP and flag it. (Protocol: `~/.claude/skills/core/shared-context-protocol.md`)
 0b. `docs/DECISIONS.md` — **settled decisions (Tier 0.5).** Do not re-litigate an active decision without new evidence. An accepted known limit is not a counterexample.
-1. The claim's source line. Check that the claim quotes it word for word, limits included. If it doesn't, return that and stop.
+1. The claim's source line. The claim must quote it word for word, limits included, or name the one part it covers ("the 1.4.12 part of NFR-A11Y-001")
+   and demand no less for that part. If it's weaker than its source, return that and stop.
 2. The files the claim depends on. Read others only when the claim leads there.
 
 ## Process
