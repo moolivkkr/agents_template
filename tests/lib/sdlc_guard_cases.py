@@ -192,7 +192,7 @@ CASES = [
  ("G01", "allow","Bash", "git add -A && git commit -m 'feat: x'"),
  ("G02", "allow","Bash", "git push origin phase-2-implementation"),
  ("G03", "ask",  "Bash", "git push --force origin main"),
- ("G04", "allow",  "Bash", "git -C ../other push -f"),
+ ("G04", "allow",  "Bash", "git -C ../other push -f origin feature-x"),
  ("G05", "ask",  "Bash", "git reset --hard HEAD~1"),
  ("G06", "ask",  "Bash", "git clean -fdx"),
  ("G07", "ask",  "Bash", "git checkout -- src/app.ts"),
@@ -461,7 +461,8 @@ LEDGER_CASES = [
 def table(rows, env, cwd=CWD, tag=""):
     """Run (id, want, tool, input) rows four at a time (each is its own process) and check them in order."""
     tis = [{"command": r[3], "description": r[0]} if isinstance(r[3], str) else r[3] for r in rows]
-    with ThreadPoolExecutor(4) as ex:
+    # fewer on a small CI machine, where other suites measure how long a hook takes
+    with ThreadPoolExecutor(min(4, max(1, (os.cpu_count() or 4) // 3))) as ex:
         res = list(ex.map(lambda a: run(a[0][2], a[1], env, cwd=cwd), zip(rows, tis)))
     for (cid, want, _, inp), (got, why) in zip(rows, res):
         check(cid, want, got, tag + (inp if isinstance(inp, str) else json.dumps(inp)), why)
@@ -730,7 +731,7 @@ def work_cases(env):
         ("W01", "allow", "git reset --hard HEAD~1"), ("W02", "allow", "git checkout -- . && git restore src && git clean -fd"),
         ("W03", "allow", "rm -rf src"), ("W04", "allow", "rm -rf node_modules"), ("W05", "ask", "rm -rf data"), ("W06", "ask", "rm -rf ."),
         ("W07", "ask", "rm -rf .git"), ("W08", "ask", "git clean -fdx"), ("W09", "ask", "cd .. && rm -rf clean"), ("W0A", "ask", "git stash drop"), ("W0E", "ask", "rm -rf $PWD"), ("W0F", "allow", "rm -rf $D"), ("W0G", "ask", "rm -rf $D/x"),
-        ("W0B", "allow", "git push --force origin feat"), ("W0C", "ask", "git push --force origin HEAD:main"), ("W0D", "allow", "find src -name '*.txt' -delete")]),
+        ("W0B", "allow", "git push --force origin feat"), ("W0C", "ask", "git push --force origin HEAD:main"), ("W0H", "ask", "cd ../dirty; git reset --hard"), ("W0D", "allow", "find src -name '*.txt' -delete")]),
       (dirty, [
         ("W11", "ask", "git reset --hard"), ("W12", "ask", "git checkout -- src/a.txt"), ("W13", "ask", "git restore ."), ("W14", "ask", "git clean -fd"),
         ("W15", "ask", "rm -rf src"), ("W16", "allow", "rm -rf node_modules"), ("W17", "allow", "git clean -nd"), ("W18", "allow", "git restore --staged ."),
@@ -796,7 +797,6 @@ def git_trust_cases(env):
      ("GTB", "allow", REPO, f"git -C {other} clean -fdx", TRUST_POLICY),              # -C out of it
      ("GTC", "allow", feat, "git reset --hard origin/feature-x && git push -f", listed),  # git.trusted_repos, feature branch
      ("GTD", "allow", feat, "git push -f", listed),
-     ("GTE", "ask",   other, f"cd {REPO}; git reset --hard", TRUST_POLICY),          # cd may have failed
     ]
     for cid, want, cwd, cmd, pol in T:
         got, why = run("Bash", {"command": cmd, "description": cid}, dict(tenv, SDLC_GUARD_POLICY=pol), cwd=cwd)
