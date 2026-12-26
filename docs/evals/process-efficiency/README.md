@@ -231,7 +231,25 @@ owner took to answer).
 
 **Changed:** each claim gets its own agent, all at the same time, started with the first reviews. At the end only the claims whose code changed are
 checked again. A script (`phase-order.py`) refuses an agent that starts before its inputs exist. Replayed over the ledgers of four builds, it refuses both
-cases above and nothing in the fourth build. **Not measured yet: the time and cost of the split check.**
+cases above and nothing in the fourth build.
+
+**The split check, measured once.** The same five claims on the same code as the fourth build's final check, on the same model, with one agent per claim:
+
+| | One agent, five claims | Five agents, one claim each |
+|---|---|---|
+| Time | 19.1 min | **8.9 min**, stopped by the spending cap as the last agent wrote its report |
+| Cost | $8.91 | **$12.78** (43% more), and slightly more had it finished |
+| Rounding fault (FR-009.1) | found | found, same line of code |
+| Limit of 10^100 (FR-010.2) | stands | **refuted: a fault the single agent missed** |
+| Input never run as code (NFR-SEC-001) | stands, with unused library code as a known limit | refuted, for that same library code |
+| Other two claims | stand | stand |
+
+- Both faults were replayed by hand in the running build and compared with exact arithmetic. Both are real.
+- The split check costs more because every agent reads the same rules and code again. It buys time and a closer look, not tokens.
+- Neither check found everything: the single agent also reported a second cause of the rounding fault, which the split check missed.
+- The verdict file of the rounding claim was never written, because the cap cut the agent off; its finding comes from the session record. Verifiers now write
+  the verdict as soon as one counterexample is confirmed, and replay their steps as written (that report counted one key press too many).
+- Not measured: a second run, those two changes, and the saving at the end of a phase, where only the claims whose code changed are checked again.
 
 ## The index, agent by agent
 

@@ -41,7 +41,9 @@ This is not a code review: other agents do that. Work on this claim only.
 3. **Write the attack script early and run it.** Decide from what it prints. Think longer only about a surprise.
 4. **Sort each counterexample:** it breaks a requirement, a security property or a settled decision's rule → REFUTED. It breaks none of
    them → the claim stands, and you list it as a known limit. If you can't tell, or can't positively confirm the claim → REFUTED.
-5. **Give the shortest steps** that reproduce a counterexample, and the file and line that cause it.
+5. **Give the shortest steps** that reproduce a counterexample, and the file and line that cause it. Replay the steps in the running build
+   exactly as you wrote them, counts included.
+6. **Write both output files as soon as one counterexample is confirmed,** then add to them. A run that is cut off must not lose its verdict.
 
 Change no product code, tests or specs, commit nothing, and leave the server running. Put scripts in your scratch folder.
 
@@ -50,7 +52,7 @@ Change no product code, tests or specs, commit nothing, and leave the server run
 `agent_state/phases/{{PHASE}}/reports/claims/{{CLAIM}}.md`, at most a page: verdict, how you attacked it, evidence (numbers, commands, file:line),
 counterexamples with steps, known limits, what you couldn't check.
 
-`agent_state/phases/{{PHASE}}/reports/claims/{{CLAIM}}.json`, written last. The gate reads only this one:
+`agent_state/phases/{{PHASE}}/reports/claims/{{CLAIM}}.json`, written right after the report. The gate reads only this one:
 ```json
 {"id": "C1", "claim": "<copied from claims.json>", "verdict": "STANDS", "code_sha": "<git rev-parse HEAD, taken before you began>", "report": "agent_state/phases/1/reports/claims/C1.md"}
 ```

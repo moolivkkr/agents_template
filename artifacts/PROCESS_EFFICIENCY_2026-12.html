@@ -507,6 +507,99 @@ caused are the part that can be traced to the new rules.</p>
 <li><strong>What changed because of it:</strong> a claim copies its limits word for word from the requirement, and planning flags a "never" or "always" about results, sizes or times that doesn't say where it holds. Security, privacy, isolation and data-loss rules stay absolute. The planning rule hasn't been tried in a build.</li>
 </ul>
 <p>One build each, so differences of a few dollars mean nothing, and the fourth didn't pass its gate, so the totals don't cover the same work. The 38 fixed checks of the finished app weren't run on it. In the third build the last checker tried at most about 170 key presses in a row, so that build may hide a similar fault.</p>
+<h2>Where the third and fourth builds waited</h2>
+<p>From the ledgers, which hooks write. Coding to gate took about 75 minutes in the third build and 71 in the fourth (without the time the
+owner took to answer).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Third</th>
+<th>Fourth</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Final check of the claims</td>
+<td>14.5 + 6.4 min</td>
+<td><strong>19.1 + 9.8 min</strong></td>
+</tr>
+<tr>
+<td>Agent that waited for another's file</td>
+<td>12 min</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Agents held up by the slowest of their batch</td>
+<td>about 2 min</td>
+<td>about 2 min</td>
+</tr>
+<tr>
+<td>Required agents that never ran</td>
+<td>0</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The final check was the longest wait.</strong> One agent took five unrelated claims one after another, and commands were only 1 minute of the 19.
+  It ran last, so in both builds what it found cost another round.</li>
+<li><strong>Missed steps show up as late steps.</strong> The roster check left no agent out. In the second build, though, the first fix round began while four checks
+  had not reported yet, and in the third an agent started beside the one it depends on.</li>
+</ul>
+<p><strong>Changed:</strong> each claim gets its own agent, all at the same time, started with the first reviews. At the end only the claims whose code changed are
+checked again. A script (<code>phase-order.py</code>) refuses an agent that starts before its inputs exist. Replayed over the ledgers of four builds, it refuses both
+cases above and nothing in the fourth build.</p>
+<p><strong>The split check, measured once.</strong> The same five claims on the same code as the fourth build's final check, on the same model, with one agent per claim:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>One agent, five claims</th>
+<th>Five agents, one claim each</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Time</td>
+<td>19.1 min</td>
+<td><strong>8.9 min</strong>, stopped by the spending cap as the last agent wrote its report</td>
+</tr>
+<tr>
+<td>Cost</td>
+<td>$8.91</td>
+<td><strong>$12.78</strong> (43% more), and slightly more had it finished</td>
+</tr>
+<tr>
+<td>Rounding fault (FR-009.1)</td>
+<td>found</td>
+<td>found, same line of code</td>
+</tr>
+<tr>
+<td>Limit of 10^100 (FR-010.2)</td>
+<td>stands</td>
+<td><strong>refuted: a fault the single agent missed</strong></td>
+</tr>
+<tr>
+<td>Input never run as code (NFR-SEC-001)</td>
+<td>stands, with unused library code as a known limit</td>
+<td>refuted, for that same library code</td>
+</tr>
+<tr>
+<td>Other two claims</td>
+<td>stand</td>
+<td>stand</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Both faults were replayed by hand in the running build and compared with exact arithmetic. Both are real.</li>
+<li>The split check costs more because every agent reads the same rules and code again. It buys time and a closer look, not tokens.</li>
+<li>Neither check found everything: the single agent also reported a second cause of the rounding fault, which the split check missed.</li>
+<li>The verdict file of the rounding claim was never written, because the cap cut the agent off; its finding comes from the session record. Verifiers now write
+  the verdict as soon as one counterexample is confirmed, and replay their steps as written (that report counted one key press too many).</li>
+<li>Not measured: a second run, those two changes, and the saving at the end of a phase, where only the claims whose code changed are checked again.</li>
+</ul>
 <h2>The index, agent by agent</h2>
 <p>141 separate runs of single agents and commands ($307) found and fixed places where the index wasn't used. For the agents and
 commands that ran more than once, input tokens spent on missed look-ups fell from <strong>11.6% to 4.4%</strong>. In the table, "first" and "last" are that share in the first and
