@@ -54,6 +54,13 @@ grep -q 'exit 0 (complete)' "$P/agent_state/autonomous/supervisor.log" && ok "ou
 [ ! -d "$P/agent_state/autonomous/supervisor.lock" ] && ok "lock released on exit" || bad "lock left behind"
 sup "$P" done; [ "$RC" = 0 ] && [ "$(calls "$P")" = 1 ] && ok "already-complete run: exit 0 without launching claude" || bad "complete run relaunched (rc=$RC calls=$(calls "$P"))"
 
+echo "── dry run"
+P="$(new_proj dryrun)"; sup "$P" done --dry-run
+[ "$RC" = 0 ] && [ "$(calls "$P")" = 0 ] && [ ! -f "$P/agent_state/autonomous/supervisor.json" ] && ok "--dry-run launches nothing and leaves no state" || bad "--dry-run left state behind (rc=$RC)"
+sup "$P" done --max-hours 10; [ "$RC" = 0 ] && [ "$(calls "$P")" = 1 ] && ok "a real run after --dry-run starts" || bad "run after --dry-run did not start (rc=$RC)"
+P="$(new_proj emptystate)"; echo '{}' > "$P/agent_state/autonomous/supervisor.json"; sup "$P" done --max-hours 10
+[ "$RC" = 0 ] && ok "state without a start time counts as a new run" || bad "empty state read as started in 1970 (rc=$RC)"
+
 echo "── command name"
 P="$(new_proj cmdname)"; mkdir -p "$P/.claude/commands"; touch "$P/.claude/commands/autonomous.md"
 sup "$P" done; grep -q -- '-p /autonomous' "$P/fake/argv.log" && ok "framework repo (project command present) → /autonomous" || bad "should use /autonomous inside the framework repo"

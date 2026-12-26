@@ -165,7 +165,6 @@ build_cmd() {   # sets ARGV for one launch; $1 = session flag (--session-id|--re
 }
 
 if [ "$DRY_RUN" = "1" ]; then
-  [ -f "$STATE" ] || echo '{}' > "$STATE"
   build_cmd --session-id "<new-uuid>"; printf '%q ' "${ARGV[@]}"; echo; exit 0
 fi
 
@@ -189,7 +188,7 @@ trap cleanup EXIT
 
 # ── supervisor state (persisted per run, keyed by run.json .started) ───────────────────────────────
 RUN_STARTED="$(rj '.started // empty')"
-if [ "$RESET_BUDGETS" = "1" ] || [ ! -f "$STATE" ] || ! jq -e . "$STATE" >/dev/null 2>&1 \
+if [ "$RESET_BUDGETS" = "1" ] || [ ! -f "$STATE" ] || ! jq -e '.started_epoch | numbers' "$STATE" >/dev/null 2>&1 \
    || { [ -n "$RUN_STARTED" ] && [ "$(sj '.run_started // empty')" != "$RUN_STARTED" ]; }; then
   jq -n --arg rs "$RUN_STARTED" --argjson t "$(now)" \
     '{run_started:$rs, started_epoch:$t, total_cost_usd:0, cost_by_session:{}, restarts:0, attempts:0, session_id:null}' > "$STATE"
