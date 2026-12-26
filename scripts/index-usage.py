@@ -188,9 +188,9 @@ def scan(f, root, agent, known, due, exempt, main=False):
                 r["miss"].insert(0, {"kind": "no brief", "what": "", "tok": 0, "carried": 0})
             elif not r["read_brief"]:
                 r["miss"].insert(0, {"kind": "unread", "what": r["brief"][0], "tok": 0, "carried": 0})
-        if r["read_brief"] and r["brief_tok"] < 0.7 * r["due_tok"]:
+        if r["read_brief"] and r["brief_tok"] < 0.35 * r["due_tok"]:      # brief_tok counts 4 characters a token, the brief's own label 2: less than 70% came back
             r["read_brief"] = False
-            r["miss"] = [m for m in r["miss"] if m["kind"] != "no brief"] + [{"kind": "unread", "what": f"{r['brief_tok']} of {r['due_tok']} tokens came back", "tok": 0, "carried": 0}]
+            r["miss"] = [m for m in r["miss"] if m["kind"] != "no brief"] + [{"kind": "unread", "what": f"{2 * r['brief_tok']} of {r['due_tok']} tokens came back", "tok": 0, "carried": 0}]
         r["turns"], r["input"] = len(r["turns"]), sum(r["in"].values())
         r["full_tok"] = sum(os.path.getsize(os.path.join(root, d)) // 4 for d in r["held"] if os.path.exists(os.path.join(root, d)))
         # an index answer that wasn't enough: the same name searched by text in the same run
