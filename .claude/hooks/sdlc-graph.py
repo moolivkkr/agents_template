@@ -2962,6 +2962,7 @@ BRIEF_MAX_CHARS = int(os.environ.get("SDLC_BRIEF_MAX_TOKENS", "70000")) * 4
 WHOLE_READERS = ("spec_verifier", "brd_spec_reconciler", "plan_goal_verifier", "design_quality_reviewer")
 WHOLE_MAX_CHARS = max(BRIEF_MAX_CHARS, 130000 * 4)
 SMALL_SPECS_CHARS = 25000 * 4
+REVIEW_BRIEF_CHARS = int(os.environ.get("SDLC_REVIEW_BRIEF_CHARS", "200000"))
 SHORT_DOC_CHARS = 6000 * 4
 BRIEF_PART_CHARS = 25000                                 # a shell command's output is cut to a preview at 30,000 characters
 
@@ -2972,10 +2973,10 @@ def brief_lines(g, rel, s, e):
     return "\n".join(f"{n}| {ls[n - 1]}" for n in range(s, min(e, len(ls)) + 1))
 
 
-def brief_requirements(g, phase, only=None):
+def brief_requirements(g, phase, only=None, own_only=False):
     """[(start, end)] of docs/BRD.md for this phase + (ID or title, start, end) of the parts left out, which get a map entry.
     A requirement starts at a heading or at a bold paragraph line ('**FR-006: ...**'). only: the requirement IDs of one
-    component; then long sections that name none of them and no NFR are left out too."""
+    component; then long sections that name none of them and no NFR are left out too. own_only: nothing but those requirements."""
     ls = doc_lines(g, "docs/BRD.md")
     heads, code = [], False
     for n, l in enumerate(ls, 1):
@@ -2990,12 +2991,12 @@ def brief_requirements(g, phase, only=None):
         m = re.match(r"\W*((?:FR|NFR)-[A-Z0-9-]*\d+)\b", title)
         if not m:
             own = "\n".join(ls[n - 1:(heads[k + 1][0] - 1 if k + 1 < len(heads) else len(ls))])
-            if only and len(own) > 4000 and "NFR-" not in own and not any(re.search(rf"\b{re.escape(i)}\b", own) for i in only):
+            if own_only or only and len(own) > 4000 and "NFR-" not in own and not any(re.search(rf"\b{re.escape(i)}\b", own) for i in only):
                 drop.append((n, n + own.count("\n"))); left.append((title, n, n + own.count("\n")))
             continue
         rid = m.group(1)
         if only:
-            if rid.startswith("FR") and rid not in only:
+            if (own_only or rid.startswith("FR")) and rid not in only:
                 drop.append((n, end)); left.append((rid, n, end))
             continue
         ph = re.search(r"^[-*\s]*\**Phase\**\s*:?\**\s*:?\s*(\d+)", "\n".join(ls[n:end]), re.M | re.I)
@@ -3201,15 +3202,31 @@ def write_brief(g, a, phase, role):
                 res.pop(k, None)
             body.append(f"## Your {'changes to review' if x == 'diff' else 'work list'} (from the project index)\n\n" + fit(cap_lists(res, a.limit), 20000, render))
             inc.append((f"({x})", True))
+    # A reviewer also reads the component's code. With a large spec quoted as well, its context fills up and is summarised in the
+    # middle of the review: measured in 23 of 24 reviews of a 95k-token component. Then the spec becomes line ranges.
+    light = [f for f in focus if role in NO_TEST_ROWS and sum(map(len, body)) > REVIEW_BRIEF_CHARS and f in [i[0] for i in inc]]
+    if light:
+        for k in range(len(body) - 1, -1, -1):
+            if any(body[k].startswith(f"## {f}") for f in light) or body[k].startswith("## docs/BRD.md"):
+                del body[k]
+        inc = [i for i in inc if i[0] not in (*light, "docs/BRD.md")]
+        no_tc = {}
+        if "req" in parts and have("docs/BRD.md"):
+            spans, left = brief_requirements(g, phase, ids, own_only=True)
+            add("docs/BRD.md", spans)
     note = [f"# Brief: {role}, phase {phase}", "",
             "Made from the project's documents just before you started. It replaces reading them. The number before each line is its "
             "line in the source file: cite that file and line, not this one. Open a source only for a part that is left out "
             "here and that your work needs."]
     if focus or ids:
-        note.append(f"Made for {', '.join(focus + sorted(ids)[:40])}. Those are here in full; the rest of the phase is listed by line range.")
+        note.append(f"Made for {', '.join(focus + sorted(ids)[:40])}. " + ("The requirements are here in full; the spec and the rest of the phase are listed by line range."
+                    if light else "Those are here in full; the rest of the phase is listed by line range."))
     # Over the limit: whole documents outside the agent's own component become a map, the largest first. Never cut text.
     keep = {"docs/PROJECT_FACTS.md", "docs/DECISIONS.md", f"{P}/phase_context.md", f"{P}/PHASE_PLAN.md", *focus, *(["docs/BRD.md"] if ids else [])}
-    maps = []
+    if light:
+        note.append("Your component is large. Read its code file by file, and before you judge a file open the spec sections that govern it, by the line "
+                    "ranges in the map below. Every rule section counts; test-case tables only when a rule is unclear.")
+    maps = list(light)
     if "maps" in parts:                                    # the main session coordinates: where everything is, not its text
         maps = [f for f in ("docs/BRD.md", "docs/IMPLEMENTATION_GUIDELINES.md", f"{P}/PHASE_PLAN.md", f"{P}/phase_context.md", f"{P}/DESIGN_INDEX.md",
                             f"agent_state/phases/{phase}/DISCUSSION.md", *specs) if have(f)]
