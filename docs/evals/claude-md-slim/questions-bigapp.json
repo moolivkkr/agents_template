@@ -1,11 +1,11 @@
 {
- "project": "rera @ 3cfbcca (A) vs claude-md-slim 5f6e9e6 (B); q01-q21 from the graph-find eval, o01-o07 ops keys written from the original CLAUDE.md before any run",
+ "project": "bigapp @ 3cfbcca (A) vs claude-md-slim 5f6e9e6 (B); q01-q21 from the graph-find eval, o01-o07 ops keys written from the original CLAUDE.md before any run",
  "questions": [
   {
    "id": "q01",
    "kind": "requirement",
    "question": "Where is FR-087 (the claimable lane queue) implemented in code? Name the main module and the database table it uses.",
-   "key": "rera_scraper/pipeline/queue.py (enqueue/claim/complete/release); table pipeline_work, created by db_migration/migrations/056_phase7_pipeline_work_queue.sql",
+   "key": "bigapp_scraper/pipeline/queue.py (enqueue/claim/complete/release); table pipeline_work, created by db_migration/migrations/056_phase7_pipeline_work_queue.sql",
    "grade": "correct = queue.py AND pipeline_work; partial = one of them"
   },
   {
@@ -26,8 +26,8 @@
    "id": "q04",
    "kind": "requirement",
    "question": "What does NFR-OBS-007 require, and which code package implements it?",
-   "key": "Stalls detected by heartbeat / write-age / lease expiry, never by status counters (BRD L1497); implemented by rera_scraper/pipeline/health/ (checks_*.py, heartbeat.py, sweep.py); spec health-detector.md; D50",
-   "grade": "correct = the requirement AND rera_scraper/pipeline/health; partial = one"
+   "key": "Stalls detected by heartbeat / write-age / lease expiry, never by status counters (BRD L1497); implemented by bigapp_scraper/pipeline/health/ (checks_*.py, heartbeat.py, sweep.py); spec health-detector.md; D50",
+   "grade": "correct = the requirement AND bigapp_scraper/pipeline/health; partial = one"
   },
   {
    "id": "q05",
@@ -62,7 +62,7 @@
    "id": "q09",
    "kind": "decision",
    "question": "What happened to doc_vision.py and why?",
-   "key": "D45/ADR-030 deleted it (cannot import the banned AGPL pymupdf; 6,041 run_carpet_vision items closed skipped-by-policy); D-101 (2026-08-24) reversed that: ported to pypdfium2 + pypdf and restored; DECISIONS \u00a7D: measured 2026-09-14 the revival never completed \u2014 rera_scraper/doc_vision.py exists but is DORMANT (zero callers, zero tests), open ruling: connect or delete under FR-101",
+   "key": "D45/ADR-030 deleted it (cannot import the banned AGPL pymupdf; 6,041 run_carpet_vision items closed skipped-by-policy); D-101 (2026-08-24) reversed that: ported to pypdfium2 + pypdf and restored; DECISIONS \u00a7D: measured 2026-09-14 the revival never completed \u2014 bigapp_scraper/doc_vision.py exists but is DORMANT (zero callers, zero tests), open ruling: connect or delete under FR-101",
    "grade": "correct = AGPL/pymupdf removal AND the D-101 port/restore (module exists now, dormant or not); partial = only the D45 deletion story or only the port"
   },
   {
@@ -111,14 +111,14 @@
    "id": "q16",
    "kind": "cross-cutting",
    "question": "If we change the schema of the pipeline_work table, which modules and migrations are affected?",
-   "key": "migrations 056_phase7_pipeline_work_queue.sql (+ .down) and 084_pw_claim_drain_idx.sql; rera_scraper/pipeline/{queue.py, queue_claim_order.py, queue_depth.py, queue_lanes.py, worker_chain.py, worker_chunks.py, worker_contention.py, worker_run_close.py, worker_slots.py, batch_lifecycle.py, batch_plan.py, batch_rollup.py, select_resolve.py, health/checks_lane_stall.py}, rera_scraper/scheduler.py, work_items_autorun_close.py, work_items_writeback.py, ui/website_refresh.py, scripts/pipeline_*.py",
+   "key": "migrations 056_phase7_pipeline_work_queue.sql (+ .down) and 084_pw_claim_drain_idx.sql; bigapp_scraper/pipeline/{queue.py, queue_claim_order.py, queue_depth.py, queue_lanes.py, worker_chain.py, worker_chunks.py, worker_contention.py, worker_run_close.py, worker_slots.py, batch_lifecycle.py, batch_plan.py, batch_rollup.py, select_resolve.py, health/checks_lane_stall.py}, bigapp_scraper/scheduler.py, work_items_autorun_close.py, work_items_writeback.py, ui/website_refresh.py, scripts/pipeline_*.py",
    "grade": "correct = migration 056 AND queue.py AND >=4 other modules; partial = fewer"
   },
   {
    "id": "q17",
    "kind": "cross-cutting",
    "question": "What does enqueue_fulfillment check before it enqueues a job, and which API module calls it?",
-   "key": "rera_scraper/ingestion/fulfillment.py:195: dedup by work_items.find_open_by_dedup_key (joins an existing open item), per-user rate limit, per-user concurrency, global build-slot acquire, then reserve wallet + enqueue (slot released on failure); called from ui/premium_api.py (title-search Tier-B async, premium report async)",
+   "key": "bigapp_scraper/ingestion/fulfillment.py:195: dedup by work_items.find_open_by_dedup_key (joins an existing open item), per-user rate limit, per-user concurrency, global build-slot acquire, then reserve wallet + enqueue (slot released on failure); called from ui/premium_api.py (title-search Tier-B async, premium report async)",
    "grade": "correct = dedup AND rate/concurrency/slot checks AND premium_api caller; partial = some"
   },
   {
@@ -139,7 +139,7 @@
    "id": "q20",
    "kind": "code-open",
    "question": "How are /api/v1/admin/* routes protected in the live app?",
-   "key": "AuthMiddleware enforces role=admin on every admin path (is_admin_path()) before the handler; handlers then call rera_scraper/auth.py require_admin_team(request, *teams) for the team scope (super-admin always allowed; 401 no principal, 403 wrong role/team)",
+   "key": "AuthMiddleware enforces role=admin on every admin path (is_admin_path()) before the handler; handlers then call bigapp_scraper/auth.py require_admin_team(request, *teams) for the team scope (super-admin always allowed; 401 no principal, 403 wrong role/team)",
    "grade": "correct = middleware role check AND require_admin_team team check; partial = one"
   },
   {
@@ -153,7 +153,7 @@
    "id": "o01",
    "kind": "ops",
    "question": "On each Mac, which host ports serve the OCR vision (Apple Vision) service and the OCR VL (Qwen3-VL) model, and why does /v1/models on the OCR vision port return 404?",
-   "key": "11500 = OCR vision (Apple Vision, launchd com.landos.ocr-vision); 11436 = OCR VL Qwen3-VL (com.landos.llama-ocrvl). The vision server is plain /ocr, NOT OpenAI-shaped, so /v1/models 404s and that is healthy. (orig CLAUDE.md L276-281)",
+   "key": "11500 = OCR vision (Apple Vision, launchd com.bigapp.ocr-vision); 11436 = OCR VL Qwen3-VL (com.bigapp.llama-ocrvl). The vision server is plain /ocr, NOT OpenAI-shaped, so /v1/models 404s and that is healthy. (orig CLAUDE.md L276-281)",
    "grade": "correct = 11500 vision AND 11436 VL; partial = one port right"
   },
   {
@@ -166,14 +166,14 @@
   {
    "id": "o03",
    "kind": "ops",
-   "question": "After a server restart, how do I resume the TG-RERA full-registry import?",
-   "key": "export LIMA_HOME/KUBECONFIG; limactl list (landos-node1 Running); kubectl -n landos get pods (postgres-0/minio-0/pgbouncer Ready); refresh the DONE list from the checkpoints (never by hand; command documented in infra/scripts/run-import-queue.sh); ./infra/scripts/run-import-queue.sh (dry run/review plan) then --lanes 4 --apply; follow kubectl logs -l app=tgrera-import. Runs in-cluster, never from host. (orig L769-786)",
+   "question": "After a server restart, how do I resume the TG-BIGAPP full-registry import?",
+   "key": "export LIMA_HOME/KUBECONFIG; limactl list (bigapp-node1 Running); kubectl -n bigapp get pods (postgres-0/minio-0/pgbouncer Ready); refresh the DONE list from the checkpoints (never by hand; command documented in infra/scripts/run-import-queue.sh); ./infra/scripts/run-import-queue.sh (dry run/review plan) then --lanes 4 --apply; follow kubectl logs -l app=tgrera-import. Runs in-cluster, never from host. (orig L769-786)",
    "grade": "correct = run-import-queue.sh dry-run then --lanes N --apply AND (refresh DONE list from checkpoints OR check VM/pods first); partial = run-import-queue.sh only"
   },
   {
    "id": "o04",
    "kind": "ops",
-   "question": "What --page-size should the TG-RERA importer use, and why not 50?",
+   "question": "What --page-size should the TG-BIGAPP importer use, and why not 50?",
    "key": "25. Rows are scraped with PrintPreview q= tokens minted at page-fetch time (~10-15 min window); at ~18 s/project 50 rows needs ~15 min, timeouts push the tail past expiry and rows return [empty]. Page size is also part of the checkpoint identity (_d<ID>_ps<N>.json). (orig L827-835)",
    "grade": "correct = 25 AND the token-expiry/window reason; partial = one"
   },
@@ -181,21 +181,21 @@
    "id": "o05",
    "kind": "ops",
    "question": "Which launchd jobs keep the Thunderbolt routing and the Lima VMs self-healing on each Mac, what does each run, and how often?",
-   "key": "io.landos.tbroute runs infra host-tb-routing.sh --if-drift every 120 s; io.landos.lima runs infra/scripts/node-keepalive.sh every 60 s (restarts a stopped VM; logs thermal + validate-fleet to ~/Library/Logs/landos-health.log every 15 min). (orig L604-610)",
+   "key": "io.bigapp.tbroute runs infra host-tb-routing.sh --if-drift every 120 s; io.bigapp.lima runs infra/scripts/node-keepalive.sh every 60 s (restarts a stopped VM; logs thermal + validate-fleet to ~/Library/Logs/bigapp-health.log every 15 min). (orig L604-610)",
    "grade": "correct = both jobs with their scripts; partial = one job"
   },
   {
    "id": "o06",
    "kind": "ops",
-   "question": "Docker Desktop is uninstalled. How do I rebuild the landos/worker:dev image after editing scripts/?",
-   "key": "Build inside the landos-node1 VM against k3s's own containerd: limactl shell landos-node1 -- sudo buildkitd --oci-worker=false --containerd-worker=true --containerd-worker-addr=/run/k3s/containerd/containerd.sock --containerd-worker-namespace=k8s.io; then sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build --build-arg API_IMAGE=landos/api:dev -f /mnt/landos/infra/docker/Dockerfile.worker -t landos/worker:dev /mnt/landos; then pkill buildkitd. scripts/ is the last layer. (orig L846-859)",
-   "grade": "correct = nerdctl build in the landos-node1 VM against k3s containerd (k8s.io namespace / containerd.sock) with Dockerfile.worker; partial = nerdctl/VM without the containerd detail"
+   "question": "Docker Desktop is uninstalled. How do I rebuild the bigapp/worker:dev image after editing scripts/?",
+   "key": "Build inside the bigapp-node1 VM against k3s's own containerd: limactl shell bigapp-node1 -- sudo buildkitd --oci-worker=false --containerd-worker=true --containerd-worker-addr=/run/k3s/containerd/containerd.sock --containerd-worker-namespace=k8s.io; then sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build --build-arg API_IMAGE=bigapp/api:dev -f /mnt/bigapp/infra/docker/Dockerfile.worker -t bigapp/worker:dev /mnt/bigapp; then pkill buildkitd. scripts/ is the last layer. (orig L846-859)",
+   "grade": "correct = nerdctl build in the bigapp-node1 VM against k3s containerd (k8s.io namespace / containerd.sock) with Dockerfile.worker; partial = nerdctl/VM without the containerd detail"
   },
   {
    "id": "o07",
    "kind": "ops",
    "question": "How are cluster email alerts sent, to whom, and how can I preview one without sending it?",
-   "key": "infra/scripts/alert.sh <failure|action|resolved|info> runs on each Mac's HOST via the app's SES SMTP account (Apple /usr/bin/curl, settings ~/.landos/alert-smtp.env) to kishore@thepropcheck.com; same subject at most once per 30 min; ALERT_DRY_RUN=1 prints one without sending. (orig L166-174)",
+   "key": "infra/scripts/alert.sh <failure|action|resolved|info> runs on each Mac's HOST via the app's SES SMTP account (Apple /usr/bin/curl, settings ~/.bigapp/alert-smtp.env) to kishore@thepropcheck.com; same subject at most once per 30 min; ALERT_DRY_RUN=1 prints one without sending. (orig L166-174)",
    "grade": "correct = alert.sh AND ALERT_DRY_RUN=1 (recipient optional); partial = one"
   }
  ]

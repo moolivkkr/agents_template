@@ -9,7 +9,7 @@
 #          Mac's pf rules and application firewall, not only the ports someone already opened
 #
 # Per pair (source -> target):  path   direct or DERP-relayed, and latency (tailscale ping)
-#                                ssh    tcp/22 answers (pf io.landos + Remote Login)
+#                                ssh    tcp/22 answers (pf ssh rule + Remote Login)
 #                                http   an HTTP GET to the target's listener on PORT succeeds
 set -uo pipefail
 MACS="${MACS:?set MACS=\"[user@]mac ...\"}"
@@ -51,7 +51,7 @@ for src in ${REACH[@]+"${REACH[@]}"}; do
       *) bad "$d unreachable on the tailnet: $path" ;;
     esac
     ip="$(run_on "$src" "$TS ip -4 $d 2>/dev/null | head -1")"
-    run_on "$src" "nc -z -G 6 $ip 22" >/dev/null 2>&1 && ok "$d ssh (tcp/22)" || bad "$d ssh (tcp/22) dropped: pf io.landos or Remote Login"
+    run_on "$src" "nc -z -G 6 $ip 22" >/dev/null 2>&1 && ok "$d ssh (tcp/22)" || bad "$d ssh (tcp/22) dropped: pf ssh rule or Remote Login"
     case " ${REACH[*]-} " in *" $dst "*)
       code="$(run_on "$src" "curl -s -m 8 -o /dev/null -w '%{http_code}' http://$ip:$PORT/")"
       [ "$code" = 200 ] && ok "$d http :$PORT" || bad "$d http :$PORT -> ${code:-no answer} (pf or application firewall)" ;;

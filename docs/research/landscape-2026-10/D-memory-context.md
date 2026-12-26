@@ -1,6 +1,6 @@
 # Track D: memory, context engineering, code understanding (checked 2026-10-02)
 
-**The lens.** We measured on rera that every API step re-sends about 35–40k tokens of fixed context
+**The lens.** We measured on bigapp that every API step re-sends about 35–40k tokens of fixed context
 (system prompt, tools, CLAUDE.md), so total tokens ≈ steps × fixed context. Adding a retrieval step cost
 +32% (`docs/evals/graph-find/`), and slimming CLAUDE.md from 62 KB to 12.7 KB saved 44%
 (`docs/evals/claude-md-slim/`). Anthropic's own Claude Code docs now describe the same mechanism:
@@ -13,7 +13,7 @@ Our biggest finding is not outside the repo. **Our subagents carry the most fixe
 now has first-party switches to cut it that we don't use.** None of our 69 core agents sets `omitClaudeMd`,
 `skills`, `memory`, `maxTurns` or `experimental.cacheTtl` in its frontmatter (`git grep` on main; 0 hits each).
 Every agent also opens with Required Reading 0/0b, which reads all of `docs/PROJECT_FACTS.md` (35 KB on
-rera) and `docs/DECISIONS.md`, and those tokens then ride along on every later step.
+bigapp) and `docs/DECISIONS.md`, and those tokens then ride along on every later step.
 
 ## 1. Capability table
 
@@ -44,7 +44,7 @@ rera) and `docs/DECISIONS.md`, and those tokens then ride along on every later s
   - A `SubagentStart` hook that injects the same active fact and decision *headings* the session hook already prints.
   - Required Reading 0/0b changes from "Read the file" to "Read the entry when your task names its subject".
   - `omitClaudeMd: true` on pipeline agents that receive `phase_context.md` (developers, testers, reviewers), plus a 5-line digest of the owner's global rules.
-- How to test: A/B on a frozen rera phase with the `eval-question-tokens.py` method, plus `/eval` outcome scores. Keep it only if tokens fall ≥20% and outcome holds.
+- How to test: A/B on a frozen bigapp phase with the `eval-question-tokens.py` method, plus `/eval` outcome scores. Keep it only if tokens fall ≥20% and outcome holds.
 
 **R2. Path-scoped rules from `/init` (H, S).**
 - `/init` writes `.claude/rules/{migrations,k8s,mobile,rls,…}.md` with `paths:` globs, taken from the guidelines' file-scoped constraints.

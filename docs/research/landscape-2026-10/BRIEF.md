@@ -2,7 +2,7 @@
 
 ## Goal
 Find capabilities that the startup-agents SDLC framework is MISSING or does WORSE than the state of the
-art, and that are worth adding. The owner builds real products with it (e.g. "rera": Python/FastAPI +
+art, and that are worth adding. The owner builds real products with it (e.g. "bigapp": Python/FastAPI +
 React + React Native, k3s, Postgres RLS) and is about to start a new phase. Output feeds a ranked plan.
 
 ## Honesty rules (the owner's, strict)

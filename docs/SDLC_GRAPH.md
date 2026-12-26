@@ -184,7 +184,7 @@ searches in one call). In a measured planning run, half of the index misses were
 because this was switched off and no instruction named it. `interactive off` switches both off.
 
 `status` ships **OFF**, and the main session isn't told to use `find` for one-off questions, because of this measurement:
-We measured them on rera with 21 questions × 2 arms × 2 runs (84 runs) before deciding:
+We measured them on bigapp with 21 questions × 2 arms × 2 runs (84 runs) before deciding:
 
 - The pre-set bar was a ≥20% drop in median tokens per question with no loss of accuracy.
 - Median tokens rose **31.6%** instead (124,589 → 163,994).

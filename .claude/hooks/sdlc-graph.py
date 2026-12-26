@@ -4639,7 +4639,7 @@ def cmd_stats(g, a):
 # ═══════════════════════════════════════════════════════════════════════════════════════════════
 GRAPH_POLICY_FILE = os.path.join("agent_state", "config", "graph-policy.json")
 # The shipped default, decided by measurement (scripts/eval-question-tokens.py, docs/evals/graph-find/README.md):
-# on a 21-question A/B (rera, claude-opus-5-5, 2 reps) find/status RAISED the median tokens per question by 32% at
+# on a 21-question A/B (bigapp, claude-opus-5-5, 2 reps) find/status RAISED the median tokens per question by 32% at
 # equal accuracy, missing the >=20% saving bar, so `status` ships OFF; a project opts in with
 # `sdlc-graph.py interactive on` (or SDLC_GRAPH_INTERACTIVE=1). `find` is ON unless switched off: that A/B measured the main
 # session's one-off questions, while half of a planning run's index misses were agents grepping the documents for lack of it.

@@ -1,6 +1,6 @@
 # Harness and memory review: token reduction and code quality
 
-Date: 2026-09-29. Scope: the `~/.claude` framework (41 `/startup` commands, 74 agents, skill packs, the memory protocols) as used on `rera` and `vertix`, compared against current open-source projects and Anthropic's own guidance. Target model: Claude Opus 5.5 for agents; Fable for the main session.
+Date: 2026-09-29. Scope: the `~/.claude` framework (41 `/startup` commands, 74 agents, skill packs, the memory protocols) as used on `bigapp` and `vertix`, compared against current open-source projects and Anthropic's own guidance. Target model: Claude Opus 5.5 for agents; Fable for the main session.
 
 **Evidence limits.** Only 4 session transcripts for these projects survive on macm4 (Claude Code deletes them after 30 days), so there is no per-agent token breakdown yet. External benchmark numbers below are mostly vendor-run; they are labeled as such.
 
@@ -23,7 +23,7 @@ Cost is dominated by re-reading a large context on every request, not by output.
 
 ## Findings in the framework
 
-**F1. Shared-file paths do not resolve inside projects (high impact, easy fix).** All 74 agents reference `.claude/skills/...` (project-relative), but the files live in `~/.claude/skills/`. In `rera`, `.claude/skills/core/agent-common.md`, `.claude/skills/core/shared-context-protocol.md` and every skill pack path are missing. Agents either skip the knowledge or spend Glob/Read calls hunting for it. Fix: rewrite references to `~/.claude/skills/...`, or convert the packs into real Skills (F2).
+**F1. Shared-file paths do not resolve inside projects (high impact, easy fix).** All 74 agents reference `.claude/skills/...` (project-relative), but the files live in `~/.claude/skills/`. In `bigapp`, `.claude/skills/core/agent-common.md`, `.claude/skills/core/shared-context-protocol.md` and every skill pack path are missing. Agents either skip the knowledge or spend Glob/Read calls hunting for it. Fix: rewrite references to `~/.claude/skills/...`, or convert the packs into real Skills (F2).
 
 **F2. Skill packs never load (high impact).** `skill_packs:` is a custom frontmatter key; Claude Code ignores it, and no command or agent body instructs agents to read the listed files (only `/init` checks they exist). About 337k tokens of curated domain knowledge are effectively unused. Fix: convert packs into real Claude Code Skills (`skills/<name>/SKILL.md` with a `description` and, for language/framework/database packs, `paths:` globs). Skills load by relevance - only the description (capped at 1,536 characters) sits in context until a skill is used - so this adds knowledge without adding baseline tokens. Use the subagent `skills:` field only for the one or two packs an agent always needs, because preloading injects the full text.
 
@@ -35,7 +35,7 @@ Cost is dominated by re-reading a large context on every request, not by output.
 
 **F6. Effort was never set (fixed in pilot; roll out).** Opus 5.5 defaults to `medium`. Reviewers and security agents should run at `high`, writers at `medium`, mechanical runners at `low`.
 
-**F7. No code intelligence installed.** `vertix` is 79k tracked files (21.7k Go, ~2k TS/TSX); `rera` is Python. No language server binaries are installed (`gopls`, `typescript-language-server`, `pyright` all missing), so agents navigate by grep and learn about type errors only by running builds.
+**F7. No code intelligence installed.** `vertix` is 79k tracked files (21.7k Go, ~2k TS/TSX); `bigapp` is Python. No language server binaries are installed (`gopls`, `typescript-language-server`, `pyright` all missing), so agents navigate by grep and learn about type errors only by running builds.
 
 **F8. Tier 2 memory is LLM-written and goes stale.** `/map` has `codebase_mapper` agents write markdown summaries into `agent_state/codebase/`. Research comparing codebase graphs found deterministic AST-derived graphs give better coverage and multi-hop grounding than LLM-extracted ones at much lower indexing cost. Keep the PageRank repo map (a benchmark found RepoMap gives the best context yield under an 8k-token budget), but back structural questions with a deterministic, auto-synced code graph instead of prose.
 
@@ -47,7 +47,7 @@ Cost is dominated by re-reading a large context on every request, not by output.
 
 | Project / guidance | What it does | Evidence | Fit here | Recommendation |
 |---|---|---|---|---|
-| Anthropic code-intelligence plugins (`gopls-lsp`, `typescript-lsp`, `pyright-lsp`) | LSP go-to-definition/references and diagnostics after every edit | Official, maintained by Anthropic; docs cite fewer file reads and catching type errors without a build | Strong: Go/TS in vertix, Python in rera | **Adopt now** |
+| Anthropic code-intelligence plugins (`gopls-lsp`, `typescript-lsp`, `pyright-lsp`) | LSP go-to-definition/references and diagnostics after every edit | Official, maintained by Anthropic; docs cite fewer file reads and catching type errors without a build | Strong: Go/TS in vertix, Python in bigapp | **Adopt now** |
 | CodeGraph (`colbymchenry/codegraph`, MIT, ~72k stars) | tree-sitter graph in local SQLite, file-watcher auto-sync, MCP `codegraph_explore` (symbols, call paths, impact) | Vendor benchmark, Opus 4.8, 7 repos, architecture Q&A: 88% fewer tool calls, 62% fewer tokens, 53% faster | Strong for vertix size; unmeasured for code generation | **Pilot on vertix, measure** |
 | Serena (`oraios/serena`, MIT, ~25k) | LSP-backed symbolic retrieval and editing over MCP | Popular, no neutral benchmark | Overlaps with official LSP plugins plus a code graph | Skip unless symbolic editing is needed |
 | RTK (`mvanhorn/rtk`) | Bash hook that rewrites commands through a compressing proxy | Claims 60-90% output reduction | Useful, but can hide output agents need (test failures) | Prefer a small own hook for test/log output; pilot RTK only after |

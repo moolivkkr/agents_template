@@ -4,7 +4,7 @@ The phase ledger is an observe-only record of how a phase's work actually ran: w
 
 ## Why
 
-The framework's tracking used to live only in prose (`develop-orchestrator.md`). The orchestrator asked each wave to append a `completed` line to `execution.jsonl` and to write `roster.json` and wave checkpoints. When a phase was steered interactively instead of through `/develop`, none of that was written. In rera, phases 5–7 have no roster, no checkpoints and no `base_sha`. Phase 7's `execution.jsonl` has 86 self-reported `completed` lines, with no start, fail or skip entries, inconsistent fields and one unparseable line.
+The framework's tracking used to live only in prose (`develop-orchestrator.md`). The orchestrator asked each wave to append a `completed` line to `execution.jsonl` and to write `roster.json` and wave checkpoints. When a phase was steered interactively instead of through `/develop`, none of that was written. In bigapp, phases 5–7 have no roster, no checkpoints and no `base_sha`. Phase 7's `execution.jsonl` has 86 self-reported `completed` lines, with no start, fail or skip entries, inconsistent fields and one unparseable line.
 
 Hooks fire however the work is driven (`/develop`, `/autonomous`, or a human steering turn by turn), so the ledger is the record that does not depend on anyone remembering to write it.
 

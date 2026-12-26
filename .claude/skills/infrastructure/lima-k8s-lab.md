@@ -72,8 +72,8 @@ Mac C ── VM sdlc-agent (sdlc-agent-C) ────────────�
 - Each Mac keeps the loopback conventions: `localhost:5001` (registry),
   `http://<app>-<env>.localhost:18080` and `https://<app>-<env>.localhost:18443` (ingress; Traefik's
   default certificate is self-signed). The API is `https://<sdlc-server tailnet IP>:6443`.
-- **Mac to Mac**, outside the cluster: Tailscale's default policy passes every port. On the LandOS
-  hosts, pf (`io.landos`) only restricts ssh and VNC. For ssh, run landos
+- **Mac to Mac**, outside the cluster: Tailscale's default policy passes every port. On the lab
+  hosts, a pf anchor only restricts ssh and VNC. For ssh, run the owner's
   `infra/scripts/host-ssh-tailnet-onboard.sh` once per Mac; it admits the lab Macs' tailnet IPs.
   The macOS application firewall lets signed software listen. An unsigned host service needs
   allowing in System Settings › Network › Firewall. Prove every pair, both ways, with

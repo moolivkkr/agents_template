@@ -1,4 +1,4 @@
-# A slim CLAUDE.md: A/B token measurement (rera, 2026-10-01)
+# A slim CLAUDE.md: A/B token measurement (bigapp, 2026-10-01)
 
 **Result.** Median total tokens per question fell by 44% (120,830 → 67,346), and median cost per question fell
 from $0.206 to $0.091. Accuracy went from 0.99 to 0.96: arm B gave 3 partial answers to arm A's 1, and neither
@@ -10,13 +10,13 @@ fixed the cause of the q15 partials with a one-line pointer (see "Follow-up").
 
 ## Method
 
-- **Project:** rera (built with this framework).
+- **Project:** bigapp (built with this framework).
   - Arm A: commit `3cfbcca`, with a 62,406-byte CLAUDE.md.
   - Arm B: branch `claude-md-slim` at `5f6e9e6`, with a 12,720-byte CLAUDE.md. The runbooks moved verbatim
-    into ten `docs/ops/*.md` files, and CLAUDE.md gained an index saying when to read each one. In rera this
+    into ten `docs/ops/*.md` files, and CLAUDE.md gained an index saying when to read each one. In bigapp this
     is commit `20607d0`.
   - Everything else in the two throwaway clones was identical.
-- **Questions:** 28, in `questions-rera.json`.
+- **Questions:** 28, in `questions-bigapp.json`.
   - q01–q21 come from the graph-find eval (`../graph-find/`).
   - o01–o07 are ops questions. Their answer keys were written from the original CLAUDE.md before any run.
 - **Runs:** 76 in all, 38 per arm (ops questions and q14/q15/q21 twice per arm, the rest once).
@@ -55,7 +55,7 @@ step, and that saving is what shows up in the totals.
 ## Follow-up
 
 The two q15 partial answers in arm B came from a phase-gate row that no longer pointed at the manifest's blocker
-list. rera fixed this in commit `15658c6`. Two re-runs of q15 on arm B used 71,031 and 71,091 tokens, and both
+list. bigapp fixed this in commit `15658c6`. Two re-runs of q15 on arm B used 71,031 and 71,091 tokens, and both
 named the blockers listed in the manifest. Those re-runs were not graded into `report.md`.
 
 ## Limitations

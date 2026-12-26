@@ -283,7 +283,7 @@ Those four stricter checks are **warnings until the project enforces them** (D-0
 
 ### Warning-first rollout of the stricter checks (D-002)
 
-Projects that predate the graph gate (rera had 275 malformed ID rows, brand-intelligence 87, ai-security 10)
+Projects that predate the graph gate (bigapp had 275 malformed ID rows, brand-intelligence 87, ai-security 10)
 would all block at once, so the four checks tc-inventory never had start as WARNINGS, per project:
 
 | Check | Finding | Fix |
