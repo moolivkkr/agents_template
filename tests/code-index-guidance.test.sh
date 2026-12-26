@@ -61,6 +61,20 @@ git -C "$Q" rev-parse HEAD > "$Q/agent_state/phases/1/base_sha"; awk '/^### Befo
 early() { git -C "$Q" add -A; (cd "$Q" && PHASE=1 bash "$W/early.sh"); }
 ok "early check: a skip without a reason in a new test is reported" 'printf "test.skip(\"TC-E2E-10101 x\", () => {});\n" > "$Q/e2e/a.spec.ts"; early | match_all -q "added_skip e2e/a.spec.ts:1"'
 ok "early check: with a dated reason it prints nothing" 'printf "// TEST-CHANGE 2026-12-26 phase 1: this browser has no such setting to emulate (spec: TC-E2E-10101)\ntest.skip(\"TC-E2E-10101 x\", () => {});\n" > "$Q/e2e/a.spec.ts"; [ -z "$(early)" ]'
+# the project's index setting: off removes look-ups, briefs and instructions, never the traceability commands
+G="$B/.claude/hooks/sdlc-graph.py"; ix() { python3 "$G" --root "$B" "$@"; }
+facts() { (cd "$B" && HOME="$W" bash "$ROOT/.claude/hooks/inject-project-facts.sh"); }
+ok "index setting: auto by default, and in use" 'ix index | match_all -q "^index: on (setting auto"'
+ix interactive on >/dev/null; ix index off >/dev/null
+ok "index off: saved next to the other settings" 'jq -e ".index == \"off\" and .interactive == true" "$B/agent_state/config/graph-policy.json" >/dev/null'
+ok "index off: every look-up says so and exits 5" 'for c in "find x" "status" "consumers x" "impact x" "flow x" "context --agent unit_test_agent --phase 1" "brief --agents unit_test_agent --phase 1" "diff-context --phase 1" "repomap"; do o=$(ix $c); [ $? = 5 ] && [[ "$o" == "GRAPH UNAVAILABLE"* ]] || { echo "  $c"; false; break; }; done'
+ok "index off: build, tc, trace, orphans, split and the gate still answer" 'ix build >/dev/null && for c in "tc --phase 1" "trace FR-001" "orphans" "split --phase 1" "gate --phase 1 --tc-only"; do o=$(ix $c 2>&1); [ $? -le 1 ] && ! grep -q "UNAVAILABLE\|Traceback" <<<"$o" || { echo "  $c: $o"; false; break; }; done'
+ok "index off: a starting agent gets no brief and is told to read directly" 'o=$(hook unit_test_agent); grep -q "switched off" <<<"$o" && ! grep -q "BRIEF " <<<"$o"'
+ok "index off: built-in agents and the main session are not told to use it" '! card "$B" general-purpose | match_all -q "CODE INDEX" && facts | match_all -q "^INDEX OFF" && ! facts | match_all -q "CODE INDEX"'
+ok "index setting: SDLC_INDEX wins for one session" 'SDLC_INDEX=on ix index | match_all -q "^index: on"'
+ix index auto >/dev/null
+ok "index auto: briefs and instructions are back" 'hook unit_test_agent | match_all -q "BRIEF " && facts | match_all -q "CODE INDEX"'
+rm -f "$B/agent_state/config/graph-policy.json"
 # one component per agent: full text for its own spec, a map with line ranges for the rest
 printf '# Spec: Orders\n\nCovers FR-001.\n\n## Rules\norders text\n' > "$B/docs/design/phases/1/specs/orders.md"; printf '# Spec: Billing\n\nCovers FR-002.\n\n## Totals\nbilling text\n' > "$B/docs/design/phases/1/specs/billing.md"
 printf '\n### FR-002: Two\n- Phase: 1\nbeta requirement\n\n**FR-003: Three**\ngamma requirement\n' >> "$B/docs/BRD.md"

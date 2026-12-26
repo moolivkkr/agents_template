@@ -66,6 +66,7 @@ stdout, exit 5; pipeline commands above are never affected). `find "a; b; c"` ru
                                          summary + graph neighbours. Open only those spans. [--kind K,...] [--top N]
   status [--phase N]                     where the project is: per phase gate state, roster completion, TC coverage,
                                          D-002 warnings, blocking findings; last deploy record
+  index [on|off|auto]                    show / set the project's index setting; off = no look-ups and no briefs, gate unchanged
   interactive [on|off]                   show / set the switch (agent_state/config/graph-policy.json)
 
 Output is capped (--max-tokens, default 2000 ≈ 8 KB; --limit rows per list); --full lifts the caps.
@@ -4717,20 +4718,60 @@ def interactive_policy(root):
     return INTERACTIVE_DEFAULT, "default"
 
 
-def cmd_interactive(root, a):
+# The project's index setting: on | off | auto. "off" stops the look-ups, the briefs and the instructions to use them
+# (agent-brief.py, agent-budget.py, inject-project-facts.sh ask `sdlc-graph.py index`). The traceability commands (tc, trace,
+# orphans, unlocked, gate, warnings, split, build) work at every setting: the gate is a process step, not a look-up.
+INDEX_DEFAULT = "auto"
+INDEX_OFF_CMDS = ("find", "status", "consumers", "impact", "flow", "context", "brief", "diff-context", "repomap")
+
+
+def index_policy(root):
+    """(setting, in use, source). env SDLC_INDEX (one run) > graph-policy.json {"index": ...} > auto. auto = in use: no size at
+    which a project does better without it has been measured. Anything unreadable or unknown counts as auto."""
+    env = (os.environ.get("SDLC_INDEX") or "").strip().lower()
+    env = {"0": "off", "1": "on"}.get(env, env)
+    if env in ("on", "off", "auto"):
+        return env, env != "off", f"env SDLC_INDEX={env}"
+    try:
+        with open(os.path.join(root, GRAPH_POLICY_FILE)) as f:
+            v = json.load(f).get("index")
+    except (OSError, ValueError, AttributeError):
+        v = None
+    if v in ("on", "off", "auto"):
+        return v, v != "off", GRAPH_POLICY_FILE
+    return INDEX_DEFAULT, True, "default"
+
+
+def set_policy(root, key, value):
+    """Write one key of graph-policy.json, keeping the others; the error text if the file can't be read."""
     path = os.path.join(root, GRAPH_POLICY_FILE)
+    try:
+        doc = json.load(open(path)) if os.path.exists(path) else {}
+        if not isinstance(doc, dict):
+            raise ValueError("top level must be an object")
+    except (OSError, ValueError) as e:
+        return f"{path} is unreadable ({e}) — fix or delete it first"
+    doc[key] = value
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(doc, f, indent=2)
+        f.write("\n")
+    return ""
+
+
+def cmd_index(root, a):
+    err = set_policy(root, "index", a.state) if a.state else ""
+    if err:
+        return {"_line": f"sdlc-graph index: {err}", "_rc": 2}
+    setting, on, src = index_policy(root)
+    return {"_line": f"index: {'on' if on else 'off'} (setting {setting}, from {src}); traceability and the gate work at every setting", "_rc": 0}
+
+
+def cmd_interactive(root, a):
     if a.state:
-        try:
-            doc = json.load(open(path)) if os.path.exists(path) else {}
-            if not isinstance(doc, dict):
-                raise ValueError("top level must be an object")
-        except (OSError, ValueError) as e:
-            return {"_line": f"sdlc-graph interactive: {path} is unreadable ({e}) — fix or delete it first", "_rc": 2}
-        doc["interactive"] = a.state == "on"
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(doc, f, indent=2)
-            f.write("\n")
+        err = set_policy(root, "interactive", a.state == "on")
+        if err:
+            return {"_line": f"sdlc-graph interactive: {err}", "_rc": 2}
     on, src = interactive_policy(root)
     return {"_line": f"interactive graph (find/status): {'on' if on else 'off'} — from {src}; default: find on, status off; "
                      f"pipeline commands are unaffected", "_rc": 0}
@@ -5329,6 +5370,7 @@ def main(argv=None):
     fd.add_argument("--top", type=int, default=8, help="text hits to show (default 8)")
     st_ = sub("status"); st_.add_argument("--phase")
     it = sub("interactive"); it.add_argument("state", nargs="?", choices=["on", "off"])
+    ix = sub("index"); ix.add_argument("state", nargs="?", choices=["on", "off", "auto"])
     a = ap.parse_args(argv)
     if a.cmd == "ask":
         a.cmd = "find"
@@ -5337,10 +5379,14 @@ def main(argv=None):
     if not os.path.isdir(a.root):
         print(f"sdlc-graph: no such root {a.root}", file=sys.stderr)
         return 3
-    if a.cmd == "interactive":                  # no graph needed
-        res = cmd_interactive(os.path.abspath(a.root), a)
+    if a.cmd in ("interactive", "index"):       # no graph needed
+        res = {"interactive": cmd_interactive, "index": cmd_index}[a.cmd](os.path.abspath(a.root), a)
         print(res["_line"], file=sys.stdout if res["_rc"] == 0 else sys.stderr)
         return res["_rc"]
+    if a.cmd in INDEX_OFF_CMDS and not index_policy(os.path.abspath(a.root))[1]:
+        print("GRAPH UNAVAILABLE: the index is switched off for this project. Read the documents and search the code directly; don't try "
+              "other index commands. This is a setting, not a fault: no need to report it.")
+        return INTERACTIVE_RC
     if a.cmd in INTERACTIVE_CMDS:              # checked before the graph is opened: a disabled project pays nothing
         on, src = interactive_policy(os.path.abspath(a.root))
         if not on and (a.cmd == "status" or not src.startswith("default")):      # find: only an explicit "off" stops it

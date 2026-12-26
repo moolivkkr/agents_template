@@ -29,7 +29,10 @@ if [ -f "$DECISIONS_FILE" ]; then
 fi
 
 # The code index, for the main session (agents get it from their operating contract). Printed whether or not there are facts.
-if [ -f .claude/hooks/sdlc-graph.py ]; then
+if [ -f .claude/hooks/sdlc-graph.py ] && [[ "$(python3 .claude/hooks/sdlc-graph.py index --root . 2>/dev/null)" == "index: off"* ]]; then
+  echo "INDEX OFF for this project (setting): read documents and search code directly; skip every instruction to run sdlc-graph.py for a brief, context, diff-context, find, consumers, impact or flow. tc, trace, split and gate still work."
+  echo ""
+elif [ -f .claude/hooks/sdlc-graph.py ]; then
   cat <<'INDEX'
 CODE INDEX — to learn who uses something, what a change reaches, or how a request flows, run
 `python3 .claude/hooks/sdlc-graph.py <command>` before you grep or open files, then read only the lines it names:

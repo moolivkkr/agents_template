@@ -165,9 +165,19 @@ INDEX_CARD = ('CODE INDEX: to learn who uses something, what a change reaches, o
               "`callers` are resolved; check `possible_callers` yourself. Search text for strings, config and comments. ")
 
 
+def index_in_use():
+    g = ".claude/hooks/sdlc-graph.py"
+    if not os.path.exists(g):
+        return False
+    try:
+        return not subprocess.run([sys.executable, g, "index", "--root", "."], capture_output=True, text=True, timeout=20).stdout.startswith("index: off")
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
 def card(rec):
     L = rec["limits"]
-    index = INDEX_CARD if rec.get("agent_type") in BUILTIN_AGENTS and os.path.exists(".claude/hooks/sdlc-graph.py") else ""
+    index = INDEX_CARD if rec.get("agent_type") in BUILTIN_AGENTS and index_in_use() else ""
     return index + (f"BUDGET (enforced by a hook, not advisory): at most {L['calls_hard']} tool calls, {L['minutes_hard']} "
             f"minutes, and {L['no_progress_hard']} calls without progress (a commit or a file edit). You get a "
             f"warning at {L['calls_soft']} calls / {L['minutes_soft']} min. At a warning: finish the current unit, "

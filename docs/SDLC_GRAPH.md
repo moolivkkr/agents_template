@@ -177,6 +177,22 @@ When the fix landed, a read-only run over four real projects changed 559 rows in
 LOW, and the rest changed tier only. No ID was added or removed. `spec_writer` keeps the `|---|` line and escapes
 in-cell pipes.
 
+## Switching the index on or off for a project
+
+```bash
+python3 .claude/hooks/sdlc-graph.py index            # show the setting
+python3 .claude/hooks/sdlc-graph.py index off        # on | off | auto, kept in agent_state/config/graph-policy.json
+SDLC_INDEX=off claude                                # one session only
+```
+
+| Setting | Look-ups, briefs and the instructions to use them | Traceability (`tc`, `trace`, `orphans`), `split`, the gate |
+|---|---|---|
+| `on` | used | always work |
+| `auto` (default) | used, at every project size: see the measurement below | always work |
+| `off` | off: agents read the documents and search the code directly | always work |
+
+<!-- INDEX-SIZE-RESULT -->
+
 ## `find` is on, `status` is off by default
 
 `find <question>` (alias `ask`) and `status` answer questions about the project.

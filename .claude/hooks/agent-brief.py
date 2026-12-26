@@ -10,7 +10,7 @@ Roles that need no brief are listed in sdlc-graph.py (BRIEF_PARTS, NO_BRIEF). Ph
 the one the prompt names, else the newest without a passed gate (a later phase can already have specs). /accept covers every phase, so it gets none.
 PreToolUse also removes a `model` other than fable from the start of a framework agent, so it runs on the model in its own file
 (model-routing.md; the main session overrode it in a measured build). Off: SDLC_MODEL_LOCK=0.
-Briefs off: SDLC_BRIEF=0. Any problem: no brief, one line in agent_state/graph/briefs-errors.log, exit 0 (never blocks an agent)."""
+Briefs off: SDLC_BRIEF=0. Whole index off (`sdlc-graph.py index off`): no brief, and each agent is told to read and search directly. Any problem: no brief, one line in agent_state/graph/briefs-errors.log, exit 0 (never blocks an agent)."""
 import glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,6 +44,16 @@ def brief(root, n, role, focus=""):
     if not line and (r.returncode or r.stderr.strip()):
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
     return line
+
+
+INDEX_OFF = ("The project index is switched off for this project. Skip every instruction to run `sdlc-graph.py` for a brief, context, "
+             "diff-context, find, consumers, impact or flow: read the documents your task names and search the code directly. "
+             "`sdlc-graph.py` tc, trace, orphans, split and gate still work. This is a setting, not a fault: don't report it.")
+
+
+def index_off(root):
+    r = subprocess.run([sys.executable, os.path.join(HERE, "sdlc-graph.py"), "index", "--root", root], capture_output=True, text=True, timeout=20)
+    return r.stdout.startswith("index: off")
 
 
 def absolute(root, line):
@@ -95,6 +105,10 @@ def main():
         fixed = own_model(root, ti, role) if spawn else None
         if fixed:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": fixed}}), flush=True)
+        if re.fullmatch(r"\w+", role) and index_off(root):
+            if not spawn:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": INDEX_OFF}}))
+            return
         if os.environ.get("SDLC_BRIEF") == "0" or not re.fullmatch(r"\w+", role) or not os.path.exists(os.path.join(root, "docs/BRD.md")):
             return
         text = f"{ti.get('description', '')} {ti.get('prompt', '')}"
