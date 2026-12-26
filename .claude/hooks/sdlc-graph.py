@@ -2922,7 +2922,7 @@ def cmd_context(g, a):
 # ── brief: one file per agent with the text it needs, so nobody reads whole documents to find their part ──
 # Parts: ctx = phase_context.md; req = this phase's requirements from the BRD; plan, disc, guide = whole files; spans = the
 # role's own spec sections (context); specs / contracts / screens = whole spec files of that kind; small = whole specs up to
-# SMALL_SPECS_CHARS, else line ranges; short = plan, context and guidelines, each only up to SHORT_DOC_CHARS; diff = changed symbols.
+# SMALL_SPECS_CHARS, else line ranges; deps = the guideline sections about packages and versions; short = plan, context and guidelines, each only up to SHORT_DOC_CHARS; diff = changed symbols.
 BRIEF_PARTS = {
     "phase_assumptions_analyzer": "req guide", "decision_researcher": "req", "project_planner": "req guide disc",
     "threat_model_agent": "ctx short specs", "spec_writer": "ctx plan disc req guide contracts", "ux_designer": "ctx disc contracts",
@@ -2931,7 +2931,7 @@ BRIEF_PARTS = {
     "backend_audit_agent": "ctx short spans", "ui_audit_agent": "ctx spans",
     "code_reviewer_I": "req specs diff", "code_reviewer_II": "guide plan small contracts diff", "security_reviewer": "ctx contracts diff",
     "breaking_change_reviewer": "plan contracts diff", "acceptance_test_agent": "req spans", "e2e_orchestrator": "spans",
-    "spec_impl_reconciler": "req short spans", "spec_test_reconciler": "plan small contracts", "dependency_scanner": "guide", "test_runner": "",
+    "spec_impl_reconciler": "req short spans", "spec_test_reconciler": "plan small contracts", "dependency_scanner": "deps", "test_runner": "",
     "accessibility_auditor": "spans", "ui_standards_auditor": "spans", "code_quality_verifier": "spans",
     "tenant_isolation_verifier": "spans", "migration_safety_reviewer": "spans", "reliability_agent": "ctx diff",
     "performance_agent": "ctx spans", "system_test_agent": "plan spans",
@@ -3033,6 +3033,11 @@ def req_ids(text):
 
 
 # These compare a component with its rules, not with its tests: spec_test_reconciler and the test agents keep every row
+# It runs tests that are already written: the sections with its test rows are quoted, the rest of the specs is a map
+ROWS_ONLY = ("e2e_orchestrator",)
+# On a re-review they judge the changes since the first one, whose report they read: the phase's rules are a map, and the change
+# list starts at that review
+RECHECK_ROLES = ("security_reviewer",)
 NO_TEST_ROWS = ("code_reviewer_I", "code_reviewer_II", "spec_impl_reconciler")
 
 
@@ -3079,6 +3084,36 @@ def brief_decisions(g, focus, ids):
     mine |= {d for d in body if set(re.findall(r"\bD-\d+\b", ls[text[d][0] - 1])) & mine}        # "D-0xx amended": the later ruling
     keep = [(1, heads[0][0] - 1)] + [text[d] for d in body if d in mine - old]
     return [x for x in keep if x[0] <= x[1]], [(*text[d], f"{d} reversed" if d in old else d) for d in body if d not in mine - old]
+
+
+def dependency_sections(g, rel):
+    """[(start, end)] of the guideline sections about packages, versions, licences or security, or None (quote it all) when no
+    heading names versions or dependencies. The rest is in the document's map."""
+    ls, heads, code = doc_lines(g, rel), [], False
+    for n, l in enumerate(ls, 1):
+        code ^= l.lstrip().startswith("```")
+        if not code and re.match(r"^#{1,6}\s", l):
+            heads.append(n)
+    if not any(re.search(r"(?i)version|dependenc", ls[n - 1]) for n in heads):
+        return None
+    keep = [(1, heads[0] - 1)] if heads[0] > 1 else []
+    for k, n in enumerate(heads):
+        end = heads[k + 1] - 1 if k + 1 < len(heads) else len(ls)
+        if (re.search(r"(?i)stack|version|dependenc|package|licen[cs]|supply|securit|constraint", ls[n - 1])
+                or re.search(r"(?i)\bdependenc|\bpackages?\b|licen[cs]e|lock-?file|registry|install script", "\n".join(ls[n:end]))):
+            keep.append((n, end))
+    return keep
+
+
+def recheck_base(g, phase, words):
+    """The commit a re-review starts from: the range its prompt names, else the commit of the first reviews."""
+    m = re.search(r"\b([0-9a-f]{7,40})\.\.", words)
+    try:
+        sha = m.group(1) if m else open(os.path.join(g.root, f"agent_state/phases/{phase}/wave4_sha")).read().strip()
+    except OSError:
+        return None
+    ok = subprocess.run(["git", "-C", g.root, "cat-file", "-e", sha + "^{commit}"], capture_output=True).returncode == 0
+    return sha if ok else None
 
 
 def doc_map(g, rel):
@@ -3135,6 +3170,12 @@ def write_brief(g, a, phase, role):
     a = argparse.Namespace(**{**vars(a), "focus_specs": focus})
     parts = BRIEF_PARTS[role].split()
     have = lambda rel: os.path.exists(os.path.join(g.root, rel))
+    words = getattr(a, "focus", None) or ""
+    base = None                                            # set only for a re-review: its first report is there and the prompt says so
+    if role in RECHECK_ROLES and have(f"agent_state/phases/{phase}/reports/security_review.md") and re.search(r"(?i)\bre-?(?:review|check|verif)|\bwave[- ]5v", words):
+        base = recheck_base(g, phase, words)
+    if base:
+        parts = [x for x in parts if x != "ctx"]
     body, inc = [], []
 
     def add(rel, spans=None):
@@ -3158,6 +3199,8 @@ def write_brief(g, a, phase, role):
             add(f"{P}/PHASE_PLAN.md")
         elif x == "guide":
             add("docs/IMPLEMENTATION_GUIDELINES.md")
+        elif x == "deps" and have("docs/IMPLEMENTATION_GUIDELINES.md"):
+            add("docs/IMPLEMENTATION_GUIDELINES.md", dependency_sections(g, "docs/IMPLEMENTATION_GUIDELINES.md"))
         elif x == "disc":
             for f in ("DISCUSSION", "assumptions", "open_questions", "risks"):
                 add(f"agent_state/phases/{phase}/{f}.md")
@@ -3187,10 +3230,10 @@ def write_brief(g, a, phase, role):
                 if "wireframe" in f and (not focus or f in focus):
                     add(f)
         elif x in ("spans", "diff"):
-            if x == "spans" and focus:                     # one component: its whole spec, not only the sections with test rows
+            if x == "spans" and focus and role not in ROWS_ONLY:                     # one component: its whole spec, not only the sections with test rows
                 for f in [*focus, f"{P}/specs/data-contracts.md"]:
                     add(f, no_tc.get(f, (None,))[0])
-            c = argparse.Namespace(**{**vars(a), "agent": role, "phase": str(phase), "base": None})
+            c = argparse.Namespace(**{**vars(a), "agent": role, "phase": str(phase), "base": base})
             res = cmd_diff_context(g, c) if x == "diff" else cmd_context(g, c)
             for key in [k for k in res if k.startswith("spec_sections_to_read")]:
                 rows = res.pop(key)
@@ -3229,6 +3272,9 @@ def write_brief(g, a, phase, role):
                     if light else "Those are here in full; the rest of the phase is listed by line range."))
     # Over the limit: whole documents outside the agent's own component become a map, the largest first. Never cut text.
     keep = {"docs/PROJECT_FACTS.md", "docs/DECISIONS.md", f"{P}/phase_context.md", f"{P}/PHASE_PLAN.md", *focus, *(["docs/BRD.md"] if ids else [])}
+    if base:
+        note.append(f"You re-review the changes since {base[:12]}. Your first report and the findings say what to re-check; the phase's rules are listed by "
+                    "line range: open those that a change or a finding touches.")
     if light:
         note.append("Your component is large. Read its code file by file, and before you judge a file open the spec sections that govern it, by the line "
                     "ranges in the map below. Every rule section counts; test-case tables only when a rule is unclear.")
@@ -3241,16 +3287,19 @@ def write_brief(g, a, phase, role):
         if big is None or len(body[big]) < 8000:
             break
         maps.append(re.match(r"## (\S+)", body[big]).group(1)); del body[big]
-    whole = sorted(set(specs) - {i[0] for i in inc}) if focus or {"specs", "small"} & set(parts) else []
+    whole = sorted(set(specs) - {i[0] for i in inc}) if focus or role in ROWS_ONLY or {"specs", "small"} & set(parts) else []
     # Every brief points to all main documents, so an agent opens the section it needs instead of the document
     got = {i[0] for i in inc} | set(maps) | set(whole)
+    if role in ROWS_ONLY or "deps" in parts:               # quoted in part: the map says where the rest is
+        got -= {f for f, all_ in inc if not all_ and f != "docs/DECISIONS.md"}
     other = [f for f in ("docs/BRD.md", "docs/IMPLEMENTATION_GUIDELINES.md", f"{P}/PHASE_PLAN.md", f"{P}/phase_context.md", f"{P}/threat-model.md",
                          f"agent_state/phases/{phase}/reports/threat_model.md", f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md",
+                         *(sorted(set(specs) & {i[0] for i in inc}) if role in ROWS_ONLY else []),
                          # a component specified in an earlier phase: that phase's contracts
                          *sorted({f"{os.path.dirname(x)}/{c}-contracts.md" for x in focus for c in ("data", "api")} - {f"{P}/specs/{c}-contracts.md" for c in ("data", "api")}))
              if have(f) and f not in got]
     for f in maps + whole + other:
-        body.append(f"## Map of {f} (not quoted here: open the sections you need by line range)\n\n{doc_map(g, f)}")
+        body.append(f"## Map of {f} ({'quoted above in part' if f in [i[0] for i in inc] else 'not quoted here'}: open the sections you need by line range)\n\n{doc_map(g, f)}")
     for f, (_, runs) in no_tc.items():
         if runs:
             tc = lambda n: re.search(r"TC-[A-Z0-9]+-\d+", doc_lines(g, f)[n - 1]).group(0)
