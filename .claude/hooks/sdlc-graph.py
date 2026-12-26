@@ -2922,16 +2922,16 @@ def cmd_context(g, a):
 # ── brief: one file per agent with the text it needs, so nobody reads whole documents to find their part ──
 # Parts: ctx = phase_context.md; req = this phase's requirements from the BRD; plan, disc, guide = whole files; spans = the
 # role's own spec sections (context); specs / contracts / screens = whole spec files of that kind; small = whole specs up to
-# SMALL_SPECS_CHARS, else line ranges; diff = changed symbols.
+# SMALL_SPECS_CHARS, else line ranges; short = plan, context and guidelines, each only up to SHORT_DOC_CHARS; diff = changed symbols.
 BRIEF_PARTS = {
     "phase_assumptions_analyzer": "req guide", "decision_researcher": "req", "project_planner": "req guide disc",
-    "threat_model_agent": "ctx specs", "spec_writer": "ctx plan disc req guide contracts", "ux_designer": "ctx disc contracts",
+    "threat_model_agent": "ctx short specs", "spec_writer": "ctx plan disc req guide contracts", "ux_designer": "ctx disc contracts",
     "spec_verifier": "ctx req plan disc guide specs", "brd_spec_reconciler": "ctx req plan disc guide specs", "plan_goal_verifier": "ctx req plan disc guide specs",
     "design_quality_reviewer": "ctx req plan specs", "adr_agent": "disc specs",
-    "backend_audit_agent": "ctx spans", "ui_audit_agent": "ctx spans",
+    "backend_audit_agent": "ctx short spans", "ui_audit_agent": "ctx spans",
     "code_reviewer_I": "req specs diff", "code_reviewer_II": "guide plan small contracts diff", "security_reviewer": "ctx contracts diff",
     "breaking_change_reviewer": "plan contracts diff", "acceptance_test_agent": "req spans", "e2e_orchestrator": "spans",
-    "spec_impl_reconciler": "req spans", "spec_test_reconciler": "plan small contracts", "dependency_scanner": "guide", "test_runner": "",
+    "spec_impl_reconciler": "req short spans", "spec_test_reconciler": "plan small contracts", "dependency_scanner": "guide", "test_runner": "",
     "accessibility_auditor": "spans", "ui_standards_auditor": "spans", "code_quality_verifier": "spans",
     "tenant_isolation_verifier": "spans", "migration_safety_reviewer": "spans", "reliability_agent": "ctx diff",
     "performance_agent": "ctx spans", "system_test_agent": "plan spans",
@@ -2939,9 +2939,9 @@ BRIEF_PARTS = {
     "ui_developer": "ctx spans", "mobile_developer": "ctx spans", "unit_test_agent": "ctx spans", "integration_test_agent": "ctx spans",
     "ui_test_agent": "ctx spans", "mobile_test_agent": "ctx spans", "mobile_e2e_orchestrator": "spans", "manual_test_agent": "req spans",
     "mobile_platform_auditor": "ctx screens", "wireframe_generator": "ctx", "solution_selector": "ctx specs",
-    "ci_cd_agent": "guide", "deployment_agent": "guide", "observability_agent": "guide diff", "documentation_agent": "ctx contracts diff",
-    "demo_documenter": "req plan", "c4_diagram_agent": "guide plan", "sequence_diagram_agent": "plan specs",
-    "deployment_diagram_agent": "guide", "eagle_diagram_agent": "guide",
+    "ci_cd_agent": "guide", "deployment_agent": "guide", "observability_agent": "req guide diff", "documentation_agent": "ctx contracts diff",
+    "demo_documenter": "req plan", "c4_diagram_agent": "req guide plan", "sequence_diagram_agent": "plan specs",
+    "deployment_diagram_agent": "req guide", "eagle_diagram_agent": "req guide plan",
     "main_session": "maps",                              # not an agent: the session that runs /plan or /develop
 }
 _whole = "reads whole source documents by design: it writes or compares all of them"
@@ -2962,6 +2962,7 @@ BRIEF_MAX_CHARS = int(os.environ.get("SDLC_BRIEF_MAX_TOKENS", "70000")) * 4
 WHOLE_READERS = ("spec_verifier", "brd_spec_reconciler", "plan_goal_verifier", "design_quality_reviewer")
 WHOLE_MAX_CHARS = max(BRIEF_MAX_CHARS, 130000 * 4)
 SMALL_SPECS_CHARS = 25000 * 4
+SHORT_DOC_CHARS = 6000 * 4
 BRIEF_PART_CHARS = 25000                                 # a shell command's output is cut to a preview at 30,000 characters
 
 
@@ -3102,6 +3103,10 @@ def write_brief(g, a, phase, role):
         elif x == "small":                                 # the specs in full when they are its component's or short; else line ranges
             if focus or sum(len(l) + 1 for f in specs for l in doc_lines(g, f)) <= SMALL_SPECS_CHARS:
                 for f in focus or specs:
+                    add(f)
+        elif x == "short":                                 # they opened these in full from a map: quote them when they are short
+            for f in (f"{P}/PHASE_PLAN.md", f"{P}/phase_context.md", "docs/IMPLEMENTATION_GUIDELINES.md"):
+                if have(f) and sum(len(l) + 1 for l in doc_lines(g, f)) <= SHORT_DOC_CHARS:
                     add(f)
         elif x == "contracts":
             for f in [f"{P}/specs/data-contracts.md", f"{P}/specs/api-contracts.md"]:
@@ -4186,6 +4191,8 @@ def cmd_consumers(g, a):
     if not a.changed_since:
         if not a.target:
             return {"error": "give a target or --changed-since SHA"}
+        if ";" in a.target:                                # several names in one call, like find
+            return {x: consumers_one(g, x) for x in [x.strip() for x in a.target.split(";")][:12] if x}
         return consumers_one(g, a.target)
     files, deleted = changed_since(g, a.changed_since)
     if files is None:

@@ -94,7 +94,7 @@ def main():
               f"Every document after HOLDS is in it word for word, as it is now in phase {n}, with line numbers: don't open or `cat` it as "
               "well, even when your prompt or your agent file names it. Don't run `context` or "
               "`diff-context` again. Anything else: `sdlc-graph.py find \"<words>; <other words>\"` for a topic in the documents, "
-              "`consumers <name>` for where a function or type is defined and used, before a text search. For a fix or a re-review, read only the parts that the findings name."}}))
+              "`consumers \"<name>; <name>\"` for where functions or types are defined and used, before a text search. For a fix or a re-review, read only the parts that the findings name."}}))
     except Exception as e:                                  # noqa: BLE001 — a bug here must never stop an agent
         try:
             with open(os.path.join(root, "agent_state/graph/briefs-errors.log"), "a") as f:

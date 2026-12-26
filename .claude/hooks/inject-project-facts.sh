@@ -33,7 +33,7 @@ if [ -f .claude/hooks/sdlc-graph.py ]; then
   cat <<'INDEX'
 CODE INDEX — to learn who uses something, what a change reaches, or how a request flows, run
 `python3 .claude/hooks/sdlc-graph.py <command>` before you grep or open files, then read only the lines it names:
-  consumers <symbol | file | "METHOD /path" | table:NAME>   callers, importers, frontend callers, readers and writers
+  consumers <symbol | file | "METHOD /path" | table:NAME>   callers, importers, frontend callers, readers and writers ("a; b; c" for several)
   impact <symbol | file>                                    callers of callers, endpoints, tests to run
   flow <symbol | "METHOD /path">                            route → handler → service → repository → tables
 `callers` are resolved; check `possible_callers` yourself. Search text for strings, config and comments, or if it fails.

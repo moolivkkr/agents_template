@@ -78,6 +78,8 @@ assert f("Component: shipping. Review the code")[0] == []
 PY
 )'
 ok "reviewers that compare with the specs hold them when they are short" '(cd "$B"; for r in code_reviewer_II spec_test_reconciler; do python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents $r | grep -q "HOLDS in full: .*specs/billing.md.*specs/orders.md" || exit 1; done)'
+ok "short project documents are quoted, long ones become line ranges" '(cd "$B"; b() { python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents spec_impl_reconciler; }; b | grep -q "HOLDS in full: .*phase_context.md" || exit 1
+  cp docs/design/phases/1/phase_context.md "$W/ctx"; for i in $(seq 1 700); do echo "a long line of context to pass the limit of a short document"; done >> docs/design/phases/1/phase_context.md; b > "$W/o"; cp "$W/ctx" docs/design/phases/1/phase_context.md; grep -q "line ranges for: .*phase_context.md" "$W/o")'
 ok "split: a small phase is one group; a large one is split with every spec in exactly one group" '(cd "$B"; python3 .claude/hooks/sdlc-graph.py split --phase 1 | grep -q "1 group" && [ "$(python3 .claude/hooks/sdlc-graph.py split --phase 1 --tokens 20 | grep -c "^group")" = 2 ])'
 ok "brief hook: says which documents the brief holds, before the agent opens anything" 'start spec_verifier | grep -q "HOLDS in full: .*specs/billing.md"'
 ok "main session brief: facts, and a map with line ranges instead of the documents" '(cd "$B"; python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents main_session >/dev/null; T=$(cat agent_state/graph/briefs/phase-1/main_session.md); grep -q "Map of docs/BRD.md" <<<"$T" && grep -q "^5-7   Totals" <<<"$T" && ! grep -q "billing text\|alpha" <<<"$T")'
