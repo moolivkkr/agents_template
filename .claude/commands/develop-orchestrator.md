@@ -468,7 +468,8 @@ python3 .claude/hooks/plan-tasks.py --phase "${PHASE}"
   nothing in each other and own no common file, so commit, then spawn them together, each in its own worktree:
   `git worktree add -b "task/p${PHASE}-<id>" "agent_state/phases/${PHASE}/tasks/<id>" HEAD`. The prompt names that
   folder as the working directory, the task's `Files` cell as the only code paths it may change, and the main
-  checkout's absolute path for progress files (`impl/*.md`, manifests, `execution.jsonl`).
+  checkout's absolute path for progress files (`impl/*.md`, manifests, `execution.jsonl`). Name the folder by its path in the prompt:
+  the agent then gets a brief with full paths and index commands that answer from its own worktree.
 - **Merge one at a time, in table order,** never in finishing order, and run the parent build gate after each
   merge. A failed merge or build goes back to that task's role; the remaining merges wait. Keep a failed
   worktree for inspection and remove the merged ones (`git worktree remove`).
@@ -593,6 +594,7 @@ STARTING STRATEGY: ${STRATEGY}  (interface-first | test-first | data-model-first
 Read the phase specs whole: docs/design/phases/${PHASE}/specs/ + IMPLEMENTATION_GUIDELINES.md (a candidate builds
 every layer and its own tests, so no role slice from sdlc-graph.py context applies).
 Implement ALL in-scope components AND write your own tests (unit + this surface's TC-* IDs).
+Who uses what in the code: `cd <your worktree> && python3 ${PROJECT_DIR}/.claude/hooks/sdlc-graph.py consumers \"<name>; <name>\"`.
 The Wave 2A RULES and BUILD GATE apply (read them above). Do NOT read/merge from sibling candidate worktrees. Commit in THIS worktree only.
 Return: files created + one line on how your strategy shaped the design."
 ```

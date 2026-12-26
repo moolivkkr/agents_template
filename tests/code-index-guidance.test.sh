@@ -60,6 +60,13 @@ ok "scoped brief: own spec and requirement in full, the rest of the phase as a m
 spawn spec_verifier "Verify docs/design/phases/1/specs/billing.md"
 ok "scoped brief: agents with one role that start together are each offered both, to take their own" 'start spec_verifier > "$W/o"; grep -q "Take the ONE brief" "$W/o" && grep -q spec_verifier__orders "$W/o" && grep -q spec_verifier__billing "$W/o"'
 ok "scoped brief: a developer gets its whole spec, not only the sections with test rows" 'spawn backend_developer "Build specs/billing.md"; cat "$BD"/backend_developer__billing_*.md | grep -q "billing text"'
+# a developer in its own worktree: queries answer from its own code, its brief has full paths
+( cd "$B" && git init -q . && printf 'agent_state/\n' > .gitignore && git add -A && git -c user.name=t -c user.email=t@t commit -qm x && git worktree add -q --detach agent_state/phases/1/tasks/t-1 )
+WT="$B/agent_state/phases/1/tasks/t-1"; printf 'def only_here():\n    return 1\n\n\ndef user():\n    return only_here()\n' > "$WT/w.py"
+q() { (cd "$1"; CLAUDE_PROJECT_DIR="$B" python3 "$B/.claude/hooks/sdlc-graph.py" consumers only_here 2>&1); }
+ok "worktree: the index answers from the worktree the command runs in, and the main checkout does not see it" 'q "$WT" | grep -q "w.py:6" && ! q "$B" | grep -q "w.py" && mkdir -p "$WT/sub" && q "$WT/sub" | grep -q "w.py:6"'
+spawn api_developer "Build specs/orders.md. WORKING DIRECTORY: $WT."
+ok "worktree: the agent gets its brief by full path and is told to query its own code" 'start api_developer > "$W/o"; F=$(jq -r .hookSpecificOutput.additionalContext "$W/o" | grep -o "[^ ]*/briefs/phase-1/api_developer__[^ ]*\.md" | head -1); [ "${F#/}" != "$F" ] && [ -f "$F" ] && grep -q "cd $WT && python3" "$W/o"'
 spawn unit_test_agent "Test FR-001 to FR-002"
 ok "scoped brief: requirement ranges in the prompt are understood" 'T=$(cat "$BD"/unit_test_agent__FR_001_FR_002_*.md); T2=$(spawn spec_writer "Write the spec for FR-002 to FR-003"; cat "$BD"/spec_writer__FR_002_FR_003_*.md); grep -q "beta requirement" <<<"$T2" && grep -q "gamma requirement" <<<"$T2" && ! grep -q "^[0-9]*| alpha" <<<"$T2"'
 ok "scoped brief: specs/* means the whole phase, whatever file is named next to it" 'L=$(cd "$B"; python3 .claude/hooks/sdlc-graph.py brief --phase 1 --agents brd_spec_reconciler --focus "Compare docs/design/phases/1/specs/*.md INCLUDING orders.md with the BRD"); grep -q "HOLDS in full: .*specs/billing.md.*specs/orders.md" <<<"$L"'

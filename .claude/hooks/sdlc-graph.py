@@ -2927,7 +2927,7 @@ BRIEF_PARTS = {
     "phase_assumptions_analyzer": "req guide", "decision_researcher": "req", "project_planner": "req guide disc",
     "threat_model_agent": "ctx short specs", "spec_writer": "ctx plan disc req guide contracts", "ux_designer": "ctx disc contracts",
     "spec_verifier": "ctx req plan disc guide specs", "brd_spec_reconciler": "ctx req plan disc guide specs", "plan_goal_verifier": "ctx req plan disc guide specs",
-    "design_quality_reviewer": "ctx req plan specs", "adr_agent": "disc specs",
+    "design_quality_reviewer": "ctx req plan specs", "adr_agent": "disc guide specs",
     "backend_audit_agent": "ctx short spans", "ui_audit_agent": "ctx spans",
     "code_reviewer_I": "req specs diff", "code_reviewer_II": "guide plan small contracts diff", "security_reviewer": "ctx contracts diff",
     "breaking_change_reviewer": "plan contracts diff", "acceptance_test_agent": "req spans", "e2e_orchestrator": "spans",
@@ -2940,7 +2940,7 @@ BRIEF_PARTS = {
     "ui_test_agent": "ctx spans", "mobile_test_agent": "ctx spans", "mobile_e2e_orchestrator": "spans", "manual_test_agent": "req spans",
     "mobile_platform_auditor": "ctx screens", "wireframe_generator": "ctx", "solution_selector": "ctx specs",
     "ci_cd_agent": "guide", "deployment_agent": "guide", "observability_agent": "req guide diff", "documentation_agent": "ctx contracts diff",
-    "demo_documenter": "req plan", "c4_diagram_agent": "req guide plan", "sequence_diagram_agent": "plan specs",
+    "demo_documenter": "req plan", "c4_diagram_agent": "req guide plan", "sequence_diagram_agent": "req guide plan specs",
     "deployment_diagram_agent": "req guide", "eagle_diagram_agent": "req guide plan",
     "main_session": "maps",                              # not an agent: the session that runs /plan or /develop
 }
@@ -5108,10 +5108,29 @@ def emit(obj, a):
         print(fit(obj, a.max_tokens * 4, fmt))
 
 
+def default_root():
+    """The checkout a command is about. A developer in its own git worktree means its own code, also when CLAUDE_PROJECT_DIR names the
+    main checkout; each worktree has its own index."""
+    top = d = os.getcwd()
+    while True:
+        if os.path.isfile(os.path.join(d, ".git")):         # a file, not a folder: a linked worktree (or a submodule)
+            try:
+                with open(os.path.join(d, ".git")) as f:
+                    linked = re.search(r"[/\\]worktrees[/\\][^/\\]+\s*$", f.read())
+            except OSError:
+                linked = None
+            if linked:
+                return d
+        if os.path.exists(os.path.join(d, ".git")) or os.path.dirname(d) == d:
+            break
+        d = os.path.dirname(d)
+    return os.environ.get("CLAUDE_PROJECT_DIR") or top
+
+
 def main(argv=None):
     def common(p, top):
         d = (lambda v: v) if top else (lambda v: argparse.SUPPRESS)      # options work before OR after the command
-        p.add_argument("--root", default=d(os.environ.get("CLAUDE_PROJECT_DIR") or "."))
+        p.add_argument("--root", default=d(default_root()))
         p.add_argument("--graph-dir", default=d(None), help="where graph.sqlite/graph.jsonl live (default <root>/agent_state/graph)")
         p.add_argument("--json", action="store_true", default=d(False), help="compact JSON instead of the line format")
         p.add_argument("--max-tokens", type=int, default=d(None), help="output budget in tokens (~4 chars each; default 2000, context 5000)")

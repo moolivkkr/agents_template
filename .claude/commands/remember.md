@@ -63,9 +63,7 @@ new active block. Use today's date from the environment context (do not invent o
 ### Step 3 — Commit with a "why" message
 ```bash
 git add docs/PROJECT_FACTS.md
-git commit -m "facts: <subject> — <one-line why> (F-0NN, supersedes F-0MM if any)
-
-Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
+git commit -m "facts: <subject> — <one-line why> (F-0NN, supersedes F-0MM if any)"
 ```
 
 ### Step 4 — Confirm to the user

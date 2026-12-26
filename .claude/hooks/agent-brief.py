@@ -44,6 +44,11 @@ def brief(root, n, role, focus=""):
     return line
 
 
+def absolute(root, line):
+    """The brief's own files with their full path, for an agent that works in another folder."""
+    return re.sub(r"(?<!\S)(agent_state/graph/briefs/)", lambda m: os.path.join(root, m.group(1)), line)
+
+
 def prepared(root, session, role, now):
     """Briefs made for this role in the current batch: within three minutes of the newest one."""
     out = []
@@ -77,6 +82,11 @@ def main():
             return
         if spawn:
             line = brief(root, n, role, text)
+            tree = re.search(r"agent_state/phases/\d+/(?:tasks|candidates)/\w[\w.-]*\w|agent_state/phases/\d+/(?:tasks|candidates)/\w", text)
+            tree = os.path.join(root, tree.group(0)) if tree else ""
+            if line and os.path.isfile(os.path.join(tree, ".git")):         # a developer in its own worktree
+                line = absolute(root, line) + (f"\n  For the agent whose working directory is {tree}: run every index command as `cd {tree} && python3 "
+                        f"{os.path.join(HERE, 'sdlc-graph.py')} ...`, so that it answers from your own code and not from the main checkout.")
             if line:
                 with open(os.path.join(root, "agent_state/graph/briefs/prepared.jsonl"), "a") as f:
                     f.write(json.dumps({"ts": time.time(), "session": ev.get("session_id"), "role": role, "line": line}) + "\n")
@@ -84,6 +94,8 @@ def main():
         lines = ready or [brief(root, n, role)]
         if not lines[0]:
             return                                          # a role that needs none
+        if os.path.realpath(ev.get("cwd") or root) != os.path.realpath(root):
+            lines = [absolute(root, l) for l in lines]
         n = (re.search(r"briefs/phase-(\d+)/", lines[0]) or [0, n])[1]
         # 'x.md x-2.md ... x-9.md' is shortened, because a hook may add at most 10,000 characters
         short = lambda l: re.sub(r"(\S+)\.md (\S+-2\.md)(?: \S+-\d+\.md)*? (\S+-(\d+)\.md)(?= \()", r"\1.md, then \1-2.md to \1-\4.md", l)
