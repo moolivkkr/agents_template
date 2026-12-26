@@ -2921,9 +2921,9 @@ def cmd_context(g, a):
 # role's own spec sections (context); specs / contracts / screens = whole spec files of that kind; diff = changed symbols.
 BRIEF_PARTS = {
     "phase_assumptions_analyzer": "req guide", "decision_researcher": "req", "project_planner": "req guide disc",
-    "threat_model_agent": "ctx specs", "spec_writer": "ctx plan disc", "ux_designer": "ctx disc contracts",
-    "spec_verifier": "req plan specs", "brd_spec_reconciler": "req plan disc specs", "plan_goal_verifier": "req plan specs",
-    "design_quality_reviewer": "req contracts screens", "adr_agent": "plan specs",
+    "threat_model_agent": "ctx specs", "spec_writer": "ctx plan disc req guide", "ux_designer": "ctx disc contracts",
+    "spec_verifier": "req plan disc guide specs", "brd_spec_reconciler": "req plan disc specs", "plan_goal_verifier": "req plan disc guide specs",
+    "design_quality_reviewer": "req specs", "adr_agent": "disc specs",
     "backend_audit_agent": "ctx spans", "ui_audit_agent": "ctx spans",
     "code_reviewer_I": "req specs diff", "code_reviewer_II": "guide plan contracts diff", "security_reviewer": "ctx contracts diff",
     "breaking_change_reviewer": "plan contracts diff", "acceptance_test_agent": "req spans", "e2e_orchestrator": "spans",
@@ -2951,7 +2951,7 @@ NO_BRIEF = {
     **dict.fromkeys(("capability_flow_mapper", "product_api_researcher", "product_doc_researcher", "product_video_researcher",
                      "workflow_synthesizer"), "researches an outside product"),
 }
-BRIEF_PART_CHARS = 72000                                 # the Read tool takes about 25k tokens a call
+BRIEF_PART_CHARS = 25000                                 # a shell command's output is cut to a preview at 30,000 characters
 
 
 def brief_lines(g, rel, s, e):
@@ -3014,7 +3014,8 @@ def write_brief(g, a, phase, role):
         elif x == "guide":
             add("docs/IMPLEMENTATION_GUIDELINES.md")
         elif x == "disc":
-            add(f"agent_state/phases/{phase}/DISCUSSION.md"); add(f"agent_state/phases/{phase}/open_questions.md")
+            for f in ("DISCUSSION", "assumptions", "open_questions", "risks"):
+                add(f"agent_state/phases/{phase}/{f}.md")
         elif x == "req" and have("docs/BRD.md"):
             spans, left = brief_requirements(g, phase)
             add("docs/BRD.md", spans)
@@ -3066,6 +3067,9 @@ def write_brief(g, a, phase, role):
             chunks.append(cur); cur = "(continued)"
         cur += "\n\n" + b
     chunks.append(cur)
+    if len(chunks) > 1:
+        where = [f"part {k}: " + ", ".join(re.findall(r"(?m)^## ((?:docs/|agent_state/)\S+|Your [\w ]+)", c)) for k, c in enumerate(chunks, 1)]
+        chunks[0] = chunks[0].replace("\n\n## ", "\nWhat starts where: " + "; ".join(w.rstrip(": ") for w in where) + ".\n\n## ", 1)
     d = os.path.join(g.root, "agent_state", "graph", "briefs", f"phase-{phase}")     # ignored by git, like the index
     os.makedirs(d, exist_ok=True)
     paths = []

@@ -3,7 +3,8 @@
 what did each miss cost, and what does the index save? Read from the session logs, not from what agents say.
 
 A MISS is one of:
-  no brief    a phase agent started without the brief its role has            unread   it got one and didn't open it
+  no brief    a phase agent started without the brief its role has            unread   it got one and didn't open it all
+                                                                                       (or its output was cut off)
   re-read     it opened a whole document that its brief already quotes        whole    it opened a whole planning document
                                                                                        that no brief gave it (a gap in the brief)
   text        it searched the requirements, plan or spec documents by text    code     it searched the code for a name that the
@@ -111,13 +112,15 @@ def scan(f, root, agent, known, due, exempt, main=False):
     rows, cur, uses, done = [], None, {}, set()
 
     def new(step):
-        r = {"agent": agent, "step": step, "phase": None, "start": None, "brief": [], "read_brief": False, "brief_tok": 0, "quoted_tok": 0, "held": {}, "miss": [],
+        r = {"agent": agent, "step": step, "phase": None, "start": None, "brief": [], "due_tok": 0, "read_brief": False, "brief_tok": 0, "quoted_tok": 0, "held": {}, "miss": [],
              "by_design": 0, "index": [], "tok": 0, "turns": [], "in": {}, "wrote": ""}
         rows.append(r); return r
     cur = new("main: start" if main else STEP_OF.get(agent, "7 review" if agent in due else "8 other"))
     for l in open(f, errors="replace"):
         if "BRIEF " in l and not cur["read_brief"] and not main:
             for m in BRIEF.finditer(l):
+                size = re.search(r"\(~([\d,]+) tokens\)", l[m.end():m.end() + 400])
+                cur["due_tok"] = int(size.group(1).replace(",", "")) if size else 0
                 if m.group(0) not in cur["brief"]:
                     cur["brief"].append(m.group(0)); cur["phase"] = int(m.group(1) or m.group(2))
         try:
@@ -174,6 +177,9 @@ def scan(f, root, agent, known, due, exempt, main=False):
                 r["miss"].insert(0, {"kind": "no brief", "what": "", "tok": 0, "carried": 0})
             elif not r["read_brief"]:
                 r["miss"].insert(0, {"kind": "unread", "what": r["brief"][0], "tok": 0, "carried": 0})
+        if r["read_brief"] and r["brief_tok"] < 0.7 * r["due_tok"]:
+            r["read_brief"] = False
+            r["miss"] = [m for m in r["miss"] if m["kind"] != "no brief"] + [{"kind": "unread", "what": f"{r['brief_tok']} of {r['due_tok']} tokens came back", "tok": 0, "carried": 0}]
         r["turns"], r["input"] = len(r["turns"]), sum(r["in"].values())
         r["full_tok"] = sum(os.path.getsize(os.path.join(root, d)) // 4 for d in r["held"] if os.path.exists(os.path.join(root, d)))
         # an index answer that wasn't enough: the same name searched by text in the same run

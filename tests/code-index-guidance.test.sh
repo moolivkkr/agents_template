@@ -48,6 +48,9 @@ ok "brief hook: other agents get nothing" '[ -z "$(hook general-purpose; hook br
 ok "brief hook: twelve agents starting together all get one" '
   for a in unit_test_agent ui_test_agent code_reviewer_I code_reviewer_II security_reviewer spec_impl_reconciler dependency_scanner acceptance_test_agent ui_standards_auditor accessibility_auditor code_quality_verifier test_runner; do hook $a > "$W/h.$a" & done; wait
   [ "$(cat "$W"/h.* | grep -c "BRIEF ")" = 12 ] && [ ! -e "$B/agent_state/graph/briefs-errors.log" ]'
+{ echo "# Plan"; for i in $(seq 1 1500); do echo "line $i of a long plan, long enough to need several parts in the brief"; done; } > "$B/docs/design/phases/1/PHASE_PLAN.md"
+ok "brief: no part is long enough for a shell command to cut it off, and every line is there" '
+  F=$(hook plan_goal_verifier | grep -o "agent_state/graph/briefs/phase-1/plan_goal_verifier[-0-9]*\.md" | sort -u); [ "$(echo "$F" | wc -l)" -ge 4 ] && (cd "$B" && [ "$(wc -c $F | grep -v total | sort -n | tail -1 | awk "{print \$1}")" -lt 29000 ] && [ "$(cat $F | grep -c "of a long plan")" = 1500 ] && grep -q "What starts where: part 1" $F)'
 mkdir -p "$B/agent_state/autonomous"; echo "{\"active\":true,\"status\":\"running\",\"phase\":1,\"next_step\":\"accept\"}" > "$B/agent_state/autonomous/run.json"
 ok "brief hook: none while /accept covers every phase" '[ -z "$(hook acceptance_test_agent)" ]'
 echo "{\"active\":true,\"status\":\"running\",\"phase\":0,\"next_step\":\"init\"}" > "$B/agent_state/autonomous/run.json"
@@ -66,6 +69,8 @@ PY
 echo "{\"agentType\":\"unit_test_agent\"}" > "${1%.jsonl}.meta.json"; }
 use() { python3 scripts/index-usage.py "$B" --logs "$W/logs"; }
 log "$L/agent-1.jsonl" "ls src"; ok "index-usage: brief read, nothing re-read → ok" 'use >/dev/null'
+sed "s/BRIEF unit_test_agent: \([^\"]*\)/BRIEF unit_test_agent: \1 (~9,000 tokens)/" "$L/agent-1.jsonl" > "$W/cut" && mv "$W/cut" "$L/agent-1.jsonl"
+ok "index-usage: a brief whose output was cut off is not counted as read" '! use > "$W/u" && grep -q "brief not read" "$W/u"'
 log "$L/agent-1.jsonl" unread; ok "index-usage: brief not read → problem" '! use > "$W/u" && grep -q "brief not read" "$W/u"'
 head -c 20000 /dev/zero | tr "\0" x >> "$B/docs/BRD.md"; log "$L/agent-1.jsonl" "cd $B; cat docs/BRD.md"
 ok "index-usage: a document from the brief read again → problem" '! use > "$W/u" && grep -q "re-read docs/BRD.md" "$W/u"'

@@ -299,11 +299,10 @@ Every `Agent prompt:` in this orchestrator MUST begin with the ground-truth inje
 Tier 0 facts reach every subagent (subagents do not inherit the conversation). Prepend verbatim:
 
 ```
-GROUND TRUTH: First read docs/PROJECT_FACTS.md (Tier 0 facts) AND docs/DECISIONS.md (Tier 0.5
-settled decisions). They list retired/renamed components, hard constraints, environment facts, and
-prior decisions with rationale, and they OVERRIDE any conflicting assumption in this prompt or your
-training. If this task touches anything marked RETIRED/superseded/reversed there, stop and flag it
-instead of proceeding. Do not re-litigate an active decision without new evidence.
+GROUND TRUTH: docs/PROJECT_FACTS.md and docs/DECISIONS.md OVERRIDE any conflicting assumption in this prompt or your
+training. Your brief holds both; without a `BRIEF` line, read them first. They list retired/renamed components, hard
+constraints, environment facts and settled decisions. If this task touches anything marked RETIRED/superseded/reversed
+there, stop and flag it instead of proceeding. Do not re-litigate an active decision without new evidence.
 ```
 
 **Briefs are automatic.** When an agent starts, the `agent-brief.py` hook writes its facts, decisions, requirements, spec

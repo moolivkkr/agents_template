@@ -417,7 +417,9 @@ in the gated TC inventory. Before this step existed, threat-model tests reached 
 ## Schedule for Steps 2 to 4
 
 Each agent gets its reading as a brief when it starts (`agent-brief.py` hook), which replaces the "Agent Context Protocol"
-list. Create `docs/design/phases/${PHASE}/` first, so the hook knows the phase.
+list. Create `docs/design/phases/${PHASE}/` first, so the hook knows the phase. In the prompt, give the task, the scope
+and what is special about it; don't list documents to read, because an agent that is told to read them opens them again.
+Name only files that a brief doesn't hold: research notes, a previous phase's manifest, `codebase/*.md`.
 
 Every step runs. Start each when its inputs exist, one message per batch:
 1. Step 2: all `spec_writer`s together, one per component. When the phase has no HTTP API, `/design`'s

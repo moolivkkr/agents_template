@@ -45,9 +45,10 @@ def main():
                 raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
             return                                          # a role that needs none
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext":
-              f"{line}\nRead it in your first turn. It holds the current text of the facts, decisions, requirements, spec sections and "
-              f"work list for your role in phase {n}, so don't open or `cat` those documents, and don't run `context` or `diff-context` "
-              "again. For a fix or a re-review, read only the parts that the findings name."}}))
+              f"{line}\nOpen every file named above in your first turn with the Read tool, one call per file, all in one message. They hold "
+              f"the current text of docs/PROJECT_FACTS.md, docs/DECISIONS.md, the requirements, spec sections and work list for your role in "
+              f"phase {n}. That covers any instruction to read those documents first, so don't open or `cat` them, and don't run `context` or "
+              "`diff-context` again. For a fix or a re-review, read only the parts that the findings name."}}))
     except Exception as e:                                  # noqa: BLE001 — a bug here must never stop an agent
         try:
             with open(os.path.join(root, "agent_state/graph/briefs-errors.log"), "a") as f:
