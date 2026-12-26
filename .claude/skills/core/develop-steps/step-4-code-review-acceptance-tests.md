@@ -20,7 +20,8 @@ Review runs as three sequential stages. Each stage catches a different class of 
 
 **Purpose:** Independently verify the implementation matches the specs. This is NOT a code quality check — it's a "did you build the right thing" check.
 
-**Approach:** Read each spec in `docs/design/phases/${PHASE}/specs/`, then verify the implementation delivers what the spec defines. Use explicit distrust:
+**Approach:** Take each spec section from your brief (`sdlc-graph.py brief`; open a section it lists only by line range from
+`docs/design/phases/${PHASE}/specs/`), then verify the implementation delivers what the spec defines. Use explicit distrust:
 
 > "The implementer's manifest reports success. Their report may be incomplete, inaccurate, or optimistic. Verify everything independently by reading the actual code — do NOT trust the manifest alone."
 

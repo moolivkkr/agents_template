@@ -141,7 +141,8 @@ HAS_PLAN_CHECK=$([ -f "agent_state/phases/${PHASE}/plan_check.md" ] && echo true
 
 ### Agent Context Protocol — ALL agents read these before producing output
 
-**REQUIRED READS (all agents):**
+**REQUIRED READS (all agents).** A phase agent gets the documents below as text in its brief when it starts, so don't repeat "read the BRD" in
+its prompt; name the phase and the component instead. You have your own brief (above).
 - `docs/BRD.md` — objectives (OBJ-*), functional requirements (FR-*), NFRs, gate checklists
 - `docs/IMPLEMENTATION_GUIDELINES.md` — tech stack, component inventory, design constraints
 - `agent_state/phases/$((PHASE-1))/manifest.json` — what previous phase built (when PHASE > 1)
