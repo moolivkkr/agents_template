@@ -3,7 +3,8 @@
 **Result: the reworked process built the same product in about the same time, at two and a half times the cost, with no
 clear gain in quality.** Agents look things up better than before, but each one is also handed about twice
 as much text at the start, and more than twice as many agents ran. The main cause was one design decision that was wrong in the plan: it was debated
-three times and led to rounds of fixes. The rules now limit such repeats. The fixes haven't been tried in a full build yet.
+three times and led to rounds of fixes. The rules now limit such repeats, and planning now tests such rules first. In single-agent
+tests the new planning rules caught this decision every time. No full build has used them yet.
 
 ## What was compared
 
@@ -82,6 +83,34 @@ No step was removed.
 | "Our list of limits is complete" | Final claims are stated as requirements. A counterexample that breaks a requirement still blocks | wording only |
 | A reviewer that ran after the fixes | No fix round until every first review has reported | wording only |
 | Test totals that can't be compared | Each example is its own named case. Browser tests repeat only a few. Reports lead with planned cases covered | wording only |
+
+### Catching the wrong decision during planning
+
+Four more changes followed. Two were tested by running single agents on the calculator's saved state, with the old and the
+new rules. The other two weren't tested this way.
+
+**1. Rules that can be run are tested before they are accepted** (`decision-check.md`): on combinations of operations, against exact
+answers, with at least two different kinds of option.
+
+| | Old rules | New rules |
+|---|---|---|
+| Discussion step: method recommended (3 runs each) | three different rounding rules | exact fractions, 3 of 3 |
+| Does it survive sums of fractions? | 1 of 3 does. The other two were wrong in about 40% of 20,000 sums built to be hard | the agents' own tests found no wrong answer; not re-run separately |
+| Discussion step: average cost and time | $1.50, 5.4 min | $1.49, 6.0 min |
+| Spec writer handed the wrong rule: noticed it (2 runs each) | **0 of 2**, both returned "complete" | **2 of 2**, both stopped and asked for a decision |
+| Spec writer: average cost and time | $1.87, 6.1 min | $1.82, 6.1 min |
+
+One old-rule spec writer had checked 200,000 random sums. They were all sums of decimals, so `1 - 1/3 - 1/3 - 1/3` was never
+tried. More cases of the same kind don't help; cases of a different kind do.
+
+**2. One house style** (`house-style.md`) for new projects. The guidelines agent ran twice with it. Both runs planned the same nine
+source files for phase 1, the same reducer names and the same formatting. The two builds above had different files, and their guidelines set
+neither formatting nor reducer names. File names for phase 3 still differed slightly. The guidelines agent wasn't run with the old
+rules, and no code was written, so this shows that the plans agree, not that the code will.
+
+**3. Reversed decisions are one line in the briefs**, about 2,800 tokens less per brief. No active text was cut.
+
+**4. An agent that finished more than five minutes ago isn't messaged again.** A new, small one is started. Only a full build can show the effect.
 
 ### Tried and dropped: shorter re-reviews
 
@@ -218,7 +247,8 @@ Never run: `brd_analyzer`, `brd_interviewer`, `brd_writer` (these run only insid
 - One build each, from different plans, so differences of a few minutes or dollars mean nothing. The large gap in cost comes from
   causes that can be named, but another build could avoid them by luck.
 - A calculator has no server, database, sign-in or tenants. Those steps were tried on the large project one agent at a time, not in a full build.
-- The new rules are covered by tests or by wording, not by a build. No time or cost saving is claimed for them.
+- The new rules are covered by tests, by wording or by single-agent runs (two or three each way, on one decision in one project), not by a build.
+  No time or cost saving for a build is claimed.
 - Phases 2 and 3 of the calculator weren't rebuilt.
 
 To settle whether the process is now cheaper, build one approved plan with the old and the new rules at the same time. That

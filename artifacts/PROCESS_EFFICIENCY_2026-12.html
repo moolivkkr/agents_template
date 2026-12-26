@@ -4,7 +4,8 @@
 <p><strong>Result: the reworked process built the same product in about the same time, at two and a half times the cost, with no
 clear gain in quality.</strong> Agents look things up better than before, but each one is also handed about twice
 as much text at the start, and more than twice as many agents ran. The main cause was one design decision that was wrong in the plan: it was debated
-three times and led to rounds of fixes. The rules now limit such repeats. The fixes haven't been tried in a full build yet.</p>
+three times and led to rounds of fixes. The rules now limit such repeats, and planning now tests such rules first. In single-agent
+tests the new planning rules caught this decision every time. No full build has used them yet.</p>
 <h2>What was compared</h2>
 <p>Two builds of phase 1 of the same calculator (a web app, four operations, keyboard, accessibility), each with every step
 of the process: tests on all levels, separate reviewers, acceptance, reconciliation in both directions, and the gate.
@@ -174,6 +175,55 @@ repeats 71 calculations in three browsers. The second groups examples under one 
 </tr>
 </tbody>
 </table>
+<h3>Catching the wrong decision during planning</h3>
+<p>Four more changes followed. Two were tested by running single agents on the calculator's saved state, with the old and the
+new rules. The other two weren't tested this way.</p>
+<p><strong>1. Rules that can be run are tested before they are accepted</strong> (<code>decision-check.md</code>): on combinations of operations, against exact
+answers, with at least two different kinds of option.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Old rules</th>
+<th>New rules</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Discussion step: method recommended (3 runs each)</td>
+<td>three different rounding rules</td>
+<td>exact fractions, 3 of 3</td>
+</tr>
+<tr>
+<td>Does it survive sums of fractions?</td>
+<td>1 of 3 does. The other two were wrong in about 40% of 20,000 sums built to be hard</td>
+<td>the agents' own tests found no wrong answer; not re-run separately</td>
+</tr>
+<tr>
+<td>Discussion step: average cost and time</td>
+<td>$1.50, 5.4 min</td>
+<td>$1.49, 6.0 min</td>
+</tr>
+<tr>
+<td>Spec writer handed the wrong rule: noticed it (2 runs each)</td>
+<td><strong>0 of 2</strong>, both returned "complete"</td>
+<td><strong>2 of 2</strong>, both stopped and asked for a decision</td>
+</tr>
+<tr>
+<td>Spec writer: average cost and time</td>
+<td>$1.87, 6.1 min</td>
+<td>$1.82, 6.1 min</td>
+</tr>
+</tbody>
+</table>
+<p>One old-rule spec writer had checked 200,000 random sums. They were all sums of decimals, so <code>1 - 1/3 - 1/3 - 1/3</code> was never
+tried. More cases of the same kind don't help; cases of a different kind do.</p>
+<p><strong>2. One house style</strong> (<code>house-style.md</code>) for new projects. The guidelines agent ran twice with it. Both runs planned the same nine
+source files for phase 1, the same reducer names and the same formatting. The two builds above had different files, and their guidelines set
+neither formatting nor reducer names. File names for phase 3 still differed slightly. The guidelines agent wasn't run with the old
+rules, and no code was written, so this shows that the plans agree, not that the code will.</p>
+<p><strong>3. Reversed decisions are one line in the briefs</strong>, about 2,800 tokens less per brief. No active text was cut.</p>
+<p><strong>4. An agent that finished more than five minutes ago isn't messaged again.</strong> A new, small one is started. Only a full build can show the effect.</p>
 <h3>Tried and dropped: shorter re-reviews</h3>
 <p>Re-reviews cost as much as first reviews, so a version was tried that opened only the parts of the documents touched by the
 change. The same re-review ran three times each way, on code with four planted bugs.</p>
@@ -1244,7 +1294,8 @@ holds the requirements and decisions in full and the specification as line range
 <li>One build each, from different plans, so differences of a few minutes or dollars mean nothing. The large gap in cost comes from
   causes that can be named, but another build could avoid them by luck.</li>
 <li>A calculator has no server, database, sign-in or tenants. Those steps were tried on the large project one agent at a time, not in a full build.</li>
-<li>The new rules are covered by tests or by wording, not by a build. No time or cost saving is claimed for them.</li>
+<li>The new rules are covered by tests, by wording or by single-agent runs (two or three each way, on one decision in one project), not by a build.
+  No time or cost saving for a build is claimed.</li>
 <li>Phases 2 and 3 of the calculator weren't rebuilt.</li>
 </ul>
 <p>To settle whether the process is now cheaper, build one approved plan with the old and the new rules at the same time. That
