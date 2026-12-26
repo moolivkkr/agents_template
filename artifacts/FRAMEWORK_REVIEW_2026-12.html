@@ -1,4 +1,6 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Framework review for Claude Opus 5.6</title><style>body{font:16px/1.55 system-ui;max-width:900px;margin:40px auto;padding:0 16px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #ccc;padding:6px}</style></head><body><h1>Framework review for Claude Opus 5.6: findings and plan</h1>
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Framework review for Claude Opus 5.6: findings and plan</title><style>body{font:16px/1.55 system-ui;max-width:900px;margin:40px auto;padding:0 16px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #ccc;padding:6px}</style></head><body>
+<h1>Framework review for Claude Opus 5.6: findings and plan</h1>
 <p>Author: Kishore Mooli. Date: 2026-12-25. Status: Step 1 and part of Steps 2 to 5 implemented on branch <code>lab-tailnet</code>; no real phase has run on it yet.</p>
 <p>Six parallel review tracks covered the agent prompts, the pipeline, measured token use, the Claude platform,
 GitHub frameworks and published evidence, and missing capabilities. This replaces the ranked plan in
@@ -79,10 +81,13 @@ orchestrator and supervision rules now require named roles. Its free-text search
 used 31.6% more tokens (84 runs, accuracy 0.96 to 0.99) [M].</p>
 <p><strong>Graphify: measured, and not better than our own index.</strong> In 108 sessions on two of our repos, asking how code is
 connected, both tools cut tokens by about 22% on average against plain search, and every answer was correct in all
-three arms [M]. Graphify's "70x" figure compares with loading every raw file [V]. Our index stays, and its <code>consumers</code>
-and <code>impact</code> commands should be used for structural questions in every session, not only inside <code>/develop</code>. Its import
-lookup misses <code>from package import module</code> and needs a fix. Neither tool has been measured on building features.
-Details: <a href="../docs/evals/graphify/README.md">evals/graphify</a>.</p>
+three arms [M]. Graphify's "70x" figure compares with loading every raw file [V]. Details:
+<a href="../docs/evals/graphify/README.md">evals/graphify</a>.</p>
+<p><strong>Our index is now fixed and used in every workflow.</strong> Callers are resolved by type instead of by name, and every agent
+and session is told to ask it before searching text. Against plain search it now saves 34% of tokens and 26% of time on
+questions about code [M]. In 16 feature builds it did not save time: tokens fell 25% on a change across layers and rose
+15% on a simple replacement [M]. Faster delivery has to come from the workflow changes above, which are not yet timed.
+Details: <a href="../docs/evals/code-index/README.md">evals/code-index</a>.</p>
 <h2>Step 1: fix defects (done)</h2>
 <table>
 <thead>
@@ -291,4 +296,5 @@ team, <code>phase_context.md</code>, PROJECT_FACTS and DECISIONS, dev-to-qa imag
 <li>https://claude.dev/blog/unhobbling-agent-harnesses (2026-12-08)</li>
 <li>Claude Code docs and changelog, and the Claude Opus 5.6 prompting guide, fetched 2026-12-25</li>
 <li>arXiv 2611.33893 and 2610.10263 on subagent cost and quality (abstracts and extracts only)</li>
-</ul></body></html>
+</ul>
+</body></html>

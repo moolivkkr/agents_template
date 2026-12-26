@@ -56,10 +56,14 @@ used 31.6% more tokens (84 runs, accuracy 0.96 to 0.99) [M].
 
 **Graphify: measured, and not better than our own index.** In 108 sessions on two of our repos, asking how code is
 connected, both tools cut tokens by about 22% on average against plain search, and every answer was correct in all
-three arms [M]. Graphify's "70x" figure compares with loading every raw file [V]. Our index stays, and its `consumers`
-and `impact` commands should be used for structural questions in every session, not only inside `/develop`. Its import
-lookup misses `from package import module` and needs a fix. Neither tool has been measured on building features.
-Details: [evals/graphify](evals/graphify/README.md).
+three arms [M]. Graphify's "70x" figure compares with loading every raw file [V]. Details:
+[evals/graphify](evals/graphify/README.md).
+
+**Our index is now fixed and used in every workflow.** Callers are resolved by type instead of by name, and every agent
+and session is told to ask it before searching text. Against plain search it now saves 34% of tokens and 26% of time on
+questions about code [M]. In 16 feature builds it did not save time: tokens fell 25% on a change across layers and rose
+15% on a simple replacement [M]. Faster delivery has to come from the workflow changes above, which are not yet timed.
+Details: [evals/code-index](evals/code-index/README.md).
 
 ## Step 1: fix defects (done)
 

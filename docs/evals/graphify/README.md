@@ -1,5 +1,7 @@
 # Graphify vs our index vs plain search: measured 2026-12-25
 
+> The index defects found here were fixed the same day. Newer results: [the fixed code index](../code-index/README.md).
+
 **Result: both tools save tokens on "how is this code connected" questions, by about the same amount. Graphify is not
 better than the index we already have (`sdlc-graph`), so it is not adopted.** This replaces the earlier conclusion,
 which rested on one user's report. That report said Graphify costs more tokens; our measurement does not agree.

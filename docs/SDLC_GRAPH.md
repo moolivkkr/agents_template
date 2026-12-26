@@ -129,7 +129,7 @@ object-literal methods in TypeScript (`const api = { list() {} }`).
 **How sessions are told.** Framework agents: the operating contract. Built-in agents (`general-purpose`, `Explore`,
 `Plan`): the SubagentStart card. The main session: the SessionStart hook and `CLAUDE.md`. `/diagnose`, `/hotfix` and
 `/review` name the command to run. `tests/code-index-guidance.test.sh` keeps all of these in place. Measurements:
-[docs/evals/graphify/README.md](evals/graphify/README.md).
+[docs/evals/code-index/README.md](evals/code-index/README.md).
 
 ## The TC gate and D-002 (warn first)
 

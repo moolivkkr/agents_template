@@ -1,4 +1,9 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Graphify vs our index: measured</title><style>body{font:16px/1.55 system-ui;max-width:900px;margin:40px auto;padding:0 16px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #ccc;padding:6px}</style></head><body><h1>Graphify vs our index vs plain search: measured 2026-12-25</h1>
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Graphify vs our index vs plain search: measured 2026-12-25</title><style>body{font:16px/1.55 system-ui;max-width:900px;margin:40px auto;padding:0 16px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #ccc;padding:6px}</style></head><body>
+<h1>Graphify vs our index vs plain search: measured 2026-12-25</h1>
+<blockquote>
+<p>The index defects found here were fixed the same day. Newer results: <a href="../docs/evals/code-index/README.md">the fixed code index</a>.</p>
+</blockquote>
 <p><strong>Result: both tools save tokens on "how is this code connected" questions, by about the same amount. Graphify is not
 better than the index we already have (<code>sdlc-graph</code>), so it is not adopted.</strong> This replaces the earlier conclusion,
 which rested on one user's report. That report said Graphify costs more tokens; our measurement does not agree.</p>
@@ -105,4 +110,5 @@ a general search.</p>
   tools were never used; in the second, plain search was denied <code>git grep</code>.</li>
 </ul>
 <p>Harness: <code>scripts/eval-question-tokens.py</code>, with <code>--append-claude-md</code> and repeatable <code>--allow-bash</code> added for this test.
-Questions and raw answers are not stored here because they describe private code.</p></body></html>
+Questions and raw answers are not stored here because they describe private code.</p>
+</body></html>

@@ -1092,6 +1092,7 @@ interleaved, and the answers were graded blind. The totals include cache reads, 
 | Change tested | Median tokens per question | Accuracy | Decision | Evidence |
 |---|---|---|---|---|
 | Interactive `sdlc-graph find`/`status` on, vs exploring with Grep/Read (21 questions × 2 arms × 2 runs) | 124,589 → 163,994 (**+31.6%**) | 0.96 → 0.99 | shipped **off** (the bar was −20%) | [docs/evals/graph-find/](docs/evals/graph-find/README.md) |
+| Code index (`consumers`/`impact`/`flow`) after the fix, vs plain search (12 code-structure questions × 2 arms × 3 runs) | 94,450 → 42,769; average change **−34%** | all answers complete in both | **on** for every session; no time saved in 16 feature builds | [docs/evals/code-index/](docs/evals/code-index/README.md), [HTML](artifacts/CODE_INDEX_EVAL_2026-12.html), [DOCX](artifacts/CODE_INDEX_EVAL_2026-12.docx) |
 | CLAUDE.md slimmed from 62 KB to 12.7 KB, runbooks moved verbatim to `docs/ops/*.md` with an index (28 questions, 38 runs per arm) | 120,830 → 67,346 (**−44%**); median cost $0.206 → $0.091 | 0.99 → 0.96 (3 partial vs 1, no wrong ones; the gap was one question, fixed by a one-line pointer and correct on 2 re-runs) | kept in that project | [docs/evals/claude-md-slim/](docs/evals/claude-md-slim/README.md) |
 
 Why: every API step re-reads the fixed context (CLAUDE.md, system prompt, tools), mostly as cache reads. The
