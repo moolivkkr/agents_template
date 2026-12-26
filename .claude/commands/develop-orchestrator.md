@@ -347,6 +347,10 @@ Follow `~/.claude/skills/core/child-returns.md` for every spawn in this orchestr
   - a warning at the soft limit;
   - tools denied at the hard limit, apart from a short commit/checkpoint window;
   - a stop after 2 permission refusals.
+- **Don't message an agent that finished more than 5 minutes ago.** Its context (often 100k tokens) is no longer cached and is paid for again
+  at full price; one measured build did this 13 times for 1.6 million tokens. Start a new agent for a new task, with only that task and
+  the paths it needs. Message the old one only within 5 minutes, or when it alone knows something the files don't.
+- **Never ask a test writer to refresh its evidence after a fix.** `test_runner` re-runs every tier and rewrites the writers' sidecars (3v, 5v).
 - **Act on the returns:** `PARTIAL budget:<kind>` means relaunch a smaller task from its checkpoint.
   `BLOCKED <refusal>` means send it to the human; never relaunch it, and never hand it to another agent.
 - **Check while agents run:** at every wake-up run `python3 .claude/hooks/agent-budget.py status`.

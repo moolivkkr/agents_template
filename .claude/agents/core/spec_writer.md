@@ -32,6 +32,7 @@ dependencies:
   runs_after: [codebase_mapper]
   downstream: [acceptance_test_agent, adr_agent, brd_spec_reconciler, plan_goal_verifier, reliability_agent, spec_verifier, threat_model_agent, ux_designer, wireframe_generator]  # derived by _sync-deps.py — do not hand-edit
 skill_packs:
+  - "~/.claude/skills/core/decision-check.md"
   - "~/.claude/skills/requirements/acceptance-criteria.md"
   - "~/.claude/skills/requirements/ears-notation.md"
   - "~/.claude/skills/requirements/edge-case-taxonomy.md"
@@ -350,6 +351,11 @@ type GetUsersResponse = ApiSuccess<User[]>;   // { data: User[]; meta: { request
 
 ---
 
+## Rules that can be run
+Before you specify how something is calculated, matched, parsed or limited, test it as `~/.claude/skills/core/decision-check.md` says:
+one case set written from the requirements, with **combinations** of operations, and at least two options that work differently. Put the results
+next to the rule. A rule that was tested only one operation at a time isn't ready to be specified.
+
 ## Quality Rules
 
 - Every FR-* ID cited MUST exist verbatim in `docs/BRD.md` — no invented IDs
@@ -375,6 +381,7 @@ type GetUsersResponse = ApiSuccess<User[]>;   // { data: User[]; meta: { request
 
 These hold the conventions and patterns for the work you're doing. Before writing or reviewing, read the ones that apply to this task and skip the rest. `{{VAR}}` placeholders resolve from `agent_state/agent_registry.json` (for example `{{LANG}}` to `go`); if a resolved file doesn't exist, note it in your final message and continue.
 
+- `~/.claude/skills/core/decision-check.md`
 - `~/.claude/skills/requirements/acceptance-criteria.md`
 - `~/.claude/skills/requirements/ears-notation.md`
 - `~/.claude/skills/requirements/edge-case-taxonomy.md`

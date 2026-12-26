@@ -22,6 +22,7 @@ dependencies:
   runs_after: [spec_writer]
   downstream: [backend_audit_agent, brd_spec_reconciler, manual_test_agent]  # derived by _sync-deps.py — do not hand-edit
 skill_packs:
+  - "~/.claude/skills/core/decision-check.md"
   - "~/.claude/skills/requirements/acceptance-criteria.md"
   - "~/.claude/skills/requirements/edge-case-taxonomy.md"
 ---
@@ -63,6 +64,12 @@ Quality gate for specs. Runs after all phase specs are generated. Ensures nothin
 - Empty states documented for every endpoint
 - If UI specs exist: every API binding references a real field path in `data-contracts.md`
 - If UI specs exist: list components bind to ARRAY endpoints, detail components bind to OBJECT endpoints (**BLOCKING** mismatch)
+
+### Decisions that can be run
+For each rule in a spec that calculates, matches, parses or limits something users see: does the spec show evidence as
+`~/.claude/skills/core/decision-check.md` asks (kinds of input, **combinations** of operations, an exact answer to compare with, two
+different options)? Name every kind the requirements allow and the evidence leaves out, run a few cases of it yourself, and report
+a wrong result as BLOCKING and untested kinds as WARNING.
 
 ### Completeness
 - Every spec has: interface contracts, edge cases (>=10 meaningful), test coverage requirements
@@ -127,6 +134,7 @@ For each verification failure: flag the specific spec, describe the gap, allow t
 
 These hold the conventions and patterns for the work you're doing. Before writing or reviewing, read the ones that apply to this task and skip the rest. `{{VAR}}` placeholders resolve from `agent_state/agent_registry.json` (for example `{{LANG}}` to `go`); if a resolved file doesn't exist, note it in your final message and continue.
 
+- `~/.claude/skills/core/decision-check.md`
 - `~/.claude/skills/requirements/acceptance-criteria.md`
 - `~/.claude/skills/requirements/edge-case-taxonomy.md`
 <!-- END reference-packs -->

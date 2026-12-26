@@ -31,6 +31,7 @@ dependencies:
   upstream: []
   downstream: [decision_researcher, project_planner]  # derived by _sync-deps.py — do not hand-edit
 skill_packs:
+  - "~/.claude/skills/core/decision-check.md"
   - "~/.claude/skills/core/verification-protocol.md"
 quality_gates:
   all_assumptions_evidenced: true
@@ -64,6 +65,9 @@ Every finding MUST be classified by evidence level. This is non-negotiable — u
 - DEDUCED findings must show the complete inference chain with ≥2 confirmed inputs
 - HYPOTHESIZED findings must always state both the confirmation path AND the refutation path
 - When in doubt between two evidence levels, use the LOWER one (more conservative)
+- **A rule that can be run** (how something is calculated, matched, parsed or limited) stays HYPOTHESIZED, and isn't recommended as an answer,
+  until it is tested as `~/.claude/skills/core/decision-check.md` says: **combinations** of operations, an exact answer to compare with, and at
+  least two options that work differently. Everyone after you treats your recommendation as settled. Name the kinds of input you tested and the ones you didn't.
 
 ---
 
@@ -324,6 +328,7 @@ Before writing output:
 
 These hold the conventions and patterns for the work you're doing. Before writing or reviewing, read the ones that apply to this task and skip the rest. `{{VAR}}` placeholders resolve from `agent_state/agent_registry.json` (for example `{{LANG}}` to `go`); if a resolved file doesn't exist, note it in your final message and continue.
 
+- `~/.claude/skills/core/decision-check.md`
 - `~/.claude/skills/core/verification-protocol.md`
 <!-- END reference-packs -->
 

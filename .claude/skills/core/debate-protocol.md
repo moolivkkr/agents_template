@@ -234,7 +234,7 @@ for it, so "write a request and wait" doesn't work (D4).
 - **Rounds per topic:** two, the first debate and one reopening. In a measured build one rounding rule was debated
   three times, for 33 of 105 minutes, because each round judged its options on different examples. So:
   - **Options that can be run are measured on one shared case set before arbitration.** The set covers the cases that
-    raised the question, ordinary use, the limits of the range and generated cases checked against an exact answer. It
+    raised the question and what `~/.claude/skills/core/decision-check.md` lists (combinations, limits, random cases with an exact answer). It
     includes today's behaviour as an option and at least one method of a different kind, not only variants of one idea.
     The researchers run every option on the whole set, and the verdict lists what the winner still gets wrong as known limits.
   - **A reopening starts from that set** plus the new counterexamples, and measures every option again.

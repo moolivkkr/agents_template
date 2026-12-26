@@ -27,6 +27,8 @@ dependencies:
   upstream: [brd_agent]
   downstream: [agent_factory, architecture_orchestrator, ci_cd_agent, product_manager, project_planner]  # derived by _sync-deps.py — do not hand-edit
 skill_packs:
+  - "~/.claude/skills/core/house-style.md"
+  - "~/.claude/skills/core/decision-check.md"
   - "~/.claude/skills/core/commands-and-versions.md"
   - "~/.claude/skills/core/auto-research.md"
   - "~/.claude/skills/core/implementation-guidelines-template.md"
@@ -40,6 +42,8 @@ skill_packs:
 Load and apply the following, ground truth FIRST:
 - `docs/PROJECT_FACTS.md` — **GROUND TRUTH.** Read before anything else. It lists retired/renamed components, hard constraints, and environment facts and OVERRIDES any conflicting assumption in this prompt, the specs, or your training. If your task references anything marked RETIRED/superseded there, STOP and flag it. (Protocol: `~/.claude/skills/core/shared-context-protocol.md`)
 - `docs/DECISIONS.md` — **settled decisions (Tier 0.5).** Prior decisions with rationale. Do not re-litigate an active decision without new evidence; if new evidence contradicts one, propose the reversal in your final message (the parent records it; the file is guard-protected).
+- `~/.claude/skills/core/house-style.md` — the default style and folder layout. Copy the parts for this stack into §0.5 and §1 (folder tree, names, formatter settings, one example per kind of file), unless the brief or existing code says otherwise; note each deviation and its reason in §1
+- `~/.claude/skills/core/decision-check.md` — when you decide how something is calculated, matched, parsed or limited: test it first
 - `~/.claude/skills/core/implementation-guidelines-template.md` — the section structure (§0–§24) every other agent cites by number
 - `~/.claude/skills/core/commands-and-versions.md` — the exact, machine-parsed format of `## Commands and versions`
 - `~/.claude/skills/api/response-envelope.md` — the one response envelope; §2.3 reproduces it (the template's older §2.3 example is superseded)
@@ -327,6 +331,8 @@ Write `agent_state/impl_guidelines/decisions.yaml` with all answers and their so
 
 These hold the conventions and patterns for the work you're doing. Before writing or reviewing, read the ones that apply to this task and skip the rest. `{{VAR}}` placeholders resolve from `agent_state/agent_registry.json` (for example `{{LANG}}` to `go`); if a resolved file doesn't exist, note it in your final message and continue.
 
+- `~/.claude/skills/core/house-style.md`
+- `~/.claude/skills/core/decision-check.md`
 - `~/.claude/skills/core/commands-and-versions.md`
 - `~/.claude/skills/core/auto-research.md`
 - `~/.claude/skills/core/implementation-guidelines-template.md`

@@ -82,6 +82,12 @@ PY
 lb() { python3 .claude/hooks/sdlc-graph.py brief --root "$L" --phase 1 --agents "$1" --focus "$2" | tr ' ' '\n' | grep briefs/ | sed "s#^#$L/#" | xargs cat; }
 ok "scoped brief: BRD table rows of other requirements are listed by line, its own, ranges and NFR rows are quoted" 'T=$(lb code_reviewer_I "Component: orders"); for x in own-row range-row plain-row nfr-row; do grep -q "$x" <<<"$T" || exit 1; done; ! grep -q other-row <<<"$T" && grep -q "table rows about FR-002" <<<"$T"'
 ok "scoped brief: decisions that are cited, name the component or its requirement, or amend one stay in full; the others keep their ruling" 'T=$(lb code_reviewer_I "Component: orders"); for x in intro-line cited-text named-text requirement-text amending-text; do grep -q "$x" <<<"$T" || exit 1; done; ! grep -q "unrelated-text" <<<"$T" && grep -qE "^[0-9]+-[0-9]+ D-003 Other" <<<"$T"'
+# a decision that no longer holds is a heading, marked as such, in every brief; the active ones keep their text
+R="$W/rv"; cp -R "$L" "$R"; rm -rf "$R/agent_state"; printf '# Decisions\n\nintro-line\n\n### D-001 Old rule\n- status: reversed\n- decision: old-text\n\n### D-002 New rule\n- status: active\n- decision: new-text\n' > "$R/docs/DECISIONS.md"
+rb() { python3 .claude/hooks/sdlc-graph.py brief --root "$R" --phase 1 --agents "$1" ${2:+--focus "$2"} | tr ' ' '\n' | grep briefs/ | sed "s#^#$R/#" | xargs cat; }
+ok "brief: a reversed decision is one marked line, an active one is quoted" 'for f in "" "Component: orders"; do T=$(rb code_reviewer_I "$f"); grep -q new-text <<<"$T" && grep -q intro-line <<<"$T" && ! grep -q old-text <<<"$T" && grep -q "D-001 Old rule \[REVERSED" <<<"$T" || exit 1; done'
+ok "planning: the agents that set rules test them first, with combinations" 'for a in phase_assumptions_analyzer decision_researcher spec_writer adr_agent impl_guidelines_agent spec_verifier; do grep -q "decision-check.md" .claude/agents/core/$a.md || exit 1; done; grep -q "Combinations" .claude/skills/core/decision-check.md'
+ok "house style: copied into the guidelines" 'grep -q "house-style.md" .claude/agents/core/impl_guidelines_agent.md'
 python3 - "$L" <<'PY'
 import sys
 open(sys.argv[1] + "/docs/design/phases/1/specs/ledger.md", "w").write("# Spec: Ledger\n\nCovers FR-001.\n\n## Rules\nrule-text\n" + "long rule text here\n" * 6000 + "\n## Tests\n| ID | Case |\n|---|---|\n| TC-UNIT-10001 | row-one |\n| TC-UNIT-10002 | row-two |\n\n## After\nafter-text\n")

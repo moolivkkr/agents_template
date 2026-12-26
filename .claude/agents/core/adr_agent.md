@@ -24,6 +24,7 @@ dependencies:
   upstream: [architecture_orchestrator, spec_writer]
   downstream: []  # derived by _sync-deps.py — do not hand-edit
 skill_packs:
+  - "~/.claude/skills/core/decision-check.md"
   - "~/.claude/skills/core/software-architecture.md"
 ---
 
@@ -49,6 +50,11 @@ detection rule `/plan` Step 4b applies; scan each in-scope spec for them:
 4. An **API-style** choice (REST vs GraphQL vs gRPC) or a public contract that's hard to change.
 5. A decision that **contradicts IMPLEMENTATION_GUIDELINES** or a prior ADR (record the conflict).
 6. Any decision judged **hard/expensive to reverse** later.
+
+**Test before you record.** When the spec's rule can be run and decides results users see (a calculation, match, parse or limit),
+follow `~/.claude/skills/core/decision-check.md`. Compare its case set with the evidence in the spec, run the kinds that are missing, above all
+**combinations** of operations, and include one option that works differently. The rule fails a requirement → don't record it as settled:
+return `NEEDS_DECISION <topic>` with the failing cases and the results of the options you ran. Otherwise the rationale names the kinds tested and the known limits.
 
 If none are present in a spec, do NOT manufacture an ADR — record "no ADR-warranting decision" and move on.
 
@@ -136,6 +142,7 @@ Record the matching `D-NNN` entries with `remember.sh decide` (one per ADR).
 
 These hold the conventions and patterns for the work you're doing. Before writing or reviewing, read the ones that apply to this task and skip the rest. `{{VAR}}` placeholders resolve from `agent_state/agent_registry.json` (for example `{{LANG}}` to `go`); if a resolved file doesn't exist, note it in your final message and continue.
 
+- `~/.claude/skills/core/decision-check.md`
 - `~/.claude/skills/core/software-architecture.md`
 <!-- END reference-packs -->
 

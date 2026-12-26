@@ -20,6 +20,7 @@ dependencies:
   upstream: [phase_assumptions_analyzer]
   downstream: [project_planner]  # derived by _sync-deps.py — do not hand-edit
 skill_packs:
+  - "~/.claude/skills/core/decision-check.md"
   - "~/.claude/skills/core/auto-research.md"
   - "~/.claude/skills/core/deep-research.md"
 ---
@@ -85,6 +86,10 @@ Search in order:
 - ~/.claude/skills/ — patterns and best practices relevant to this option
 - Previous phase manifests — precedent decisions
 ```
+
+#### Run it, when it can be run
+For how something is calculated, matched, parsed or limited, test the options as `~/.claude/skills/core/decision-check.md` says before you
+recommend one. Test results on the shared case set outweigh opinions found on the web.
 
 #### B. Web Research (when internal documents are insufficient)
 ```
@@ -254,6 +259,7 @@ Write to `agent_state/phases/{{PHASE}}/research/{{QUESTION_SLUG}}.md`:
 
 These hold the conventions and patterns for the work you're doing. Before writing or reviewing, read the ones that apply to this task and skip the rest. `{{VAR}}` placeholders resolve from `agent_state/agent_registry.json` (for example `{{LANG}}` to `go`); if a resolved file doesn't exist, note it in your final message and continue.
 
+- `~/.claude/skills/core/decision-check.md`
 - `~/.claude/skills/core/auto-research.md`
 - `~/.claude/skills/core/deep-research.md`
 <!-- END reference-packs -->

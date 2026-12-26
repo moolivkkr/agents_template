@@ -3062,17 +3062,23 @@ def brief_decisions(g, focus, ids):
     rel = "docs/DECISIONS.md"
     ls = doc_lines(g, rel)
     heads = [(n, m.group(1)) for n, l in enumerate(ls, 1) if (m := re.match(r"^#{2,4}\s+(D-\d+)\b", l))]
-    if not focus or not heads or sum(len(l) + 1 for l in ls) <= SHORT_DOC_CHARS:
+    if not heads:
         return None, []
     text = {d: (n, heads[k + 1][0] - 1 if k + 1 < len(heads) else len(ls)) for k, (n, d) in enumerate(heads)}
     body = {d: "\n".join(ls[s - 1:e]) for d, (s, e) in text.items()}
+    old = {d for d in body if re.search(r"(?m)^\s*-\s*status:\s*(?:reversed|superseded)\b", body[d])}
+    if not focus or sum(len(l) + 1 for l in ls) - sum(len(body[d]) for d in old) <= SHORT_DOC_CHARS:
+        if not old:
+            return None, []
+        keep = [(1, heads[0][0] - 1)] + [text[d] for d in body if d not in old]            # what no longer holds is a heading only
+        return [x for x in keep if x[0] <= x[1]], [(*text[d], f"{d} reversed") for d in body if d in old]
     spec = "\n".join("\n".join(doc_lines(g, f)) for f in focus)
     names = [n for f in focus for n in {os.path.basename(f)[:-3], os.path.basename(f)[:-3].split("-")[0]} if len(n) > 2]
     names = re.compile(r"(?i)(?<![a-z0-9])(?:" + "|".join(re.escape(n).replace(r"\-", r"[-_ ]") for n in names) + r")(?![a-z0-9])")
     mine = {d for d in body if re.search(rf"\b{d}\b", spec) or names.search(body[d]) or req_ids(body[d]) & ids}
     mine |= {d for d in body if set(re.findall(r"\bD-\d+\b", ls[text[d][0] - 1])) & mine}        # "D-0xx amended": the later ruling
-    keep = [(1, heads[0][0] - 1)] + [text[d] for d in body if d in mine]
-    return [x for x in keep if x[0] <= x[1]], [(*text[d], d) for d in body if d not in mine]
+    keep = [(1, heads[0][0] - 1)] + [text[d] for d in body if d in mine - old]
+    return [x for x in keep if x[0] <= x[1]], [(*text[d], f"{d} reversed" if d in old else d) for d in body if d not in mine - old]
 
 
 def doc_map(g, rel):
@@ -3252,7 +3258,7 @@ def write_brief(g, a, phase, role):
                         + "\n".join(f"{s}-{e} {tc(s)} to {tc(e)}" for s, e in runs))
     if other_d:
         body.append("## Map of the other decisions in docs/DECISIONS.md (settled too: each heading is the ruling; open one by line range when your work touches it)\n\n"
-                    + "\n".join(f"{s}-{e} {doc_lines(g, 'docs/DECISIONS.md')[s - 1].lstrip('# ')}" for s, e, _ in other_d))
+                    + "\n".join(f"{s}-{e} {doc_lines(g, 'docs/DECISIONS.md')[s - 1].lstrip('# ')}{' [REVERSED: no longer holds]' if d.endswith('reversed') else ''}" for s, e, d in other_d))
     if left and "docs/BRD.md" not in maps:
         body.append("## Map of the other requirements in docs/BRD.md (open one by line range when your work touches it)\n\n"
                     + "\n".join(f"{s}-{e} " + (f"table rows about {', '.join(x[:3])}{f' and {len(x) - 3} more' if len(x) > 3 else ''}" if t == "rows" and (x := sorted(req_ids(' '.join(doc_lines(g, 'docs/BRD.md')[s - 1:e]))))
