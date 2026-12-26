@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CLAUDE = HERE.parents[2] / ".claude"
-TREES = ("skills", "commands", "agents", "hooks")   # copied for each mutation (not .claude/worktrees)
+TREES = ("skills", "commands", "commands-rule-board", "agents", "hooks")   # copied for each mutation (not .claude/worktrees)
 FENCE = "`" * 3
 
 # (name, file, old text, new text, harness args, text the failing run must print)

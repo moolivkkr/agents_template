@@ -195,7 +195,7 @@ It refreshes the framework hooks in `.claude/hooks/` (never project-added ones; 
 and diffed unless `--force`), merges missing hook entries into `.claude/settings.json`, adds `agent_state/graph/` to
 `.gitignore` and builds the graph. Details: [docs/SDLC_GRAPH.md](docs/SDLC_GRAPH.md#install-and-update).
 
-The rule board specialists (`.claude/agents/rule_board/`, used by the `/rules-board*` commands for vertix security-rule reviews) are project-specific, so they are never installed globally. Add them to the project that needs them:
+The rule board (the `/rules-board*` and `/rules-plugin` commands in `.claude/commands-rule-board/` and their specialists in `.claude/agents/rule_board/`, for security-rule reviews) is project-specific, so it is never installed globally. Add it to a project that needs it:
 
 ```bash
 bash ~/development/startup-agents/install.sh --rule-board ~/development/vertix
@@ -1836,7 +1836,7 @@ If any check fails, the gate blocks and tells you exactly what to fix.
 ### Commands at a glance
 
 ```
-Pipeline (46 command files in total, including the rules-board family and aliases):
+Pipeline (39 command files in total, including aliases; the 8 rule board commands are added per project):
 /startup:product-workflows  Product workflow intelligence (docs + videos + APIs).
 /startup:research     Deep market & product research. Vendors, capabilities, moats.
 /startup:init         One-time project setup. Creates BRD + agents from requirements.

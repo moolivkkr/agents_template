@@ -42,7 +42,7 @@ hook 'cat agent_state/phases/1/manifest.json'; [ -f "$T/ran" ]; check $? "a fail
 echo '{"gate":{"passed":false}}' > "$M"; hook 'jq . > agent_state/phases/1/manifest.json'; [ ! -f "$T/ran" ]; check $? "a manifest that claims nothing is ignored"
 
 echo "▶ shipped text"
-BAD="$(grep -rnE 'uses: +[^ ./]+/[^ ]+@' .claude/skills .claude/templates .claude/agents .claude/commands .github | grep -vE '@[0-9a-f]{40}( |$)')"
+BAD="$(grep -rnE 'uses: +[^ ./]+/[^ ]+@' .claude/skills .claude/templates .claude/agents .claude/commands .claude/commands-rule-board .github | grep -vE '@[0-9a-f]{40}( |$)')"
 [ -z "$BAD" ]; check $? "every third-party action is pinned to a full SHA ${BAD:+— $BAD}"
 ! grep -nE '^ *git stash' .claude/commands/workstream.md; check $? "/workstream never stashes for the user"
 grep -q '3\.5' .claude/commands/resume.md; check $? "/resume knows wave 3.5"

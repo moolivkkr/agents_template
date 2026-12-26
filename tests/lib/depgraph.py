@@ -88,9 +88,9 @@ for d, kind, ext in ((CORE, "core", ".md"), (TMPL, "template", ".tmpl"), (RULE, 
             agents[name] = {"path": os.path.relpath(p, ROOT), "kind": kind, "fm": fm, "text": text}
 
 commands = {}
-for f in sorted(os.listdir(CMDS)):
+for d, f in sorted((d, f) for d in (CMDS, CMDS + "-rule-board") if os.path.isdir(d) for f in os.listdir(d)):
     if f.endswith(".md"):
-        p = os.path.join(CMDS, f)
+        p = os.path.join(d, f)
         commands[f[:-3]] = {"path": os.path.relpath(p, ROOT), "text": open(p, encoding="utf-8").read()}
 
 skills = {}  # relative path under skills/ -> text

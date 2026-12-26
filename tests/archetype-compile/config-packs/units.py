@@ -806,7 +806,7 @@ SNIPPETS = [
          env={"ID": "FR-9"}, post='echo "PHASES=" $PHASES', same_shell=True, expect=[r"^PHASES= 2 5$"]),
     dict(name="autonomous-continue hook: mtime()", file="hooks/autonomous-continue.sh", contains="mtime() {",
          setup="touch -t 202601010000 f.txt", post='echo "M=$(mtime f.txt)"', same_shell=True, expect=[r"^M=[0-9]{9,}$"], reject=[r"File:"]),
-    dict(name="rules-board-siem: Stage 0 inventory count", file="commands/rules-board-siem.md", contains='echo "Stage 0 inventory: OK',
+    dict(name="rules-board-siem: Stage 0 inventory count", file="commands-rule-board/rules-board-siem.md", contains='echo "Stage 0 inventory: OK',
          setup="echo '[1, 2, 3]' > inv.json", env={"INVENTORY": "inv.json"}, expect=[r"Stage 0 inventory: OK \(3 rules\)"]),
 ]
 
