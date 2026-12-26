@@ -108,6 +108,15 @@ If missing: **STOP** — `Phase $((PHASE-1)) has not completed. Run /develop --p
 mkdir -p docs/design/phases/${PHASE}/specs
 ```
 
+### Your own reading
+Run this alone, then Read the file it names (Read tool, not `cat`), before you open any project document:
+```bash
+python3 .claude/hooks/sdlc-graph.py brief --phase "${PHASE}" --agents main_session
+```
+It holds the facts and decisions in full and the line range of every section of the other documents. You coordinate; the agents get
+the text in their own briefs. Open a section by line range when a decision of yours needs it, and look things up with
+`sdlc-graph.py find "<words>; <other words>"`. A whole document printed with `cat` comes back cut off. Run it again once the specs are written.
+
 ### Resume detection
 
 Check what already exists from a previous interrupted run:
@@ -420,10 +429,6 @@ Each agent gets its reading as a brief when it starts (`agent-brief.py` hook), w
 list. Create `docs/design/phases/${PHASE}/` first, so the hook knows the phase. In the prompt, give the task, the scope
 and what is special about it; don't list documents to read, because an agent that is told to read them opens them again.
 Name only files that a brief doesn't hold: research notes, a previous phase's manifest, `codebase/*.md`.
-
-**Your own reading.** Before Step 1, and again when the specs are written, run `python3 .claude/hooks/sdlc-graph.py brief --phase
-"${PHASE}" --agents main_session` and Read the file it names: facts and decisions in full, and the line range of every section of the
-other documents. Open those by line range; look things up with `sdlc-graph.py find "<words>; <other words>"`.
 
 **One component per agent.** In the prompt, name the spec files (`docs/design/phases/N/specs/<name>.md`) or the requirement IDs
 the agent works on. Its brief then holds those in full, with line ranges for everything else.

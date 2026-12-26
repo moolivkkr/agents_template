@@ -113,7 +113,7 @@ def ts(s):
 
 def scan(f, root, agent, known, due, exempt, main=False):
     """Rows of one log: one per agent, or one per command for the main session."""
-    rows, cur, uses, done = [], None, {}, set()
+    rows, cur, uses, done, sent = [], None, {}, set(), {}
 
     def new(step):
         r = {"agent": agent, "step": step, "phase": None, "start": None, "brief": [], "due_tok": 0, "read_brief": False, "brief_tok": 0, "quoted_tok": 0, "held": {}, "miss": [],
@@ -133,20 +133,22 @@ def scan(f, root, agent, known, due, exempt, main=False):
             continue
         cur["start"] = cur["start"] or e.get("timestamp")
         g = e.get("message") or {}
+        if e.get("type") == "assistant" and g.get("id"):
+            sent[g["id"]] = ts(e.get("timestamp"))              # calls run once the whole message is written, a long Write included
         if g.get("usage") and g.get("id"):
             if g["id"] not in cur["in"]:
                 cur["turns"].append(g["id"])
             cur["in"][g["id"]] = sum(g["usage"].get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
         for b in g.get("content") if isinstance(g.get("content"), list) else []:
             if b.get("type") == "tool_use" and b["id"] not in uses:
-                uses[b["id"]] = (b["name"], b.get("input") or {}, ts(e.get("timestamp")))
+                uses[b["id"]] = (b["name"], b.get("input") or {}, g.get("id"))
                 if main and b["name"] == "Skill":
                     s = (b["input"].get("skill") or "").split(":")[-1]; ph = re.search(r"--phase[= ](\d+)", b["input"].get("args") or "")
                     cur = new("main: " + s); cur["phase"] = int(ph.group(1)) if ph else None; cur["start"] = e.get("timestamp")
             if b.get("type") != "tool_result" or b.get("tool_use_id") not in uses or b["tool_use_id"] in done:
                 continue                                        # the log repeats some results: count each once
             done.add(b["tool_use_id"])
-            n, i, t0 = uses[b["tool_use_id"]]
+            n, i, mid = uses[b["tool_use_id"]]; t0 = sent.get(mid, 0)
             t = text(b.get("content")); tok = len(t) // 4; cur["tok"] += tok
             s = str(i.get("command", "")) + str(i.get("file_path", ""))
             if BRIEF.search(s) or re.search(r"\bbriefs/(?:phase-\d+/)?\w+(?:-\d+)?\.md", s):
