@@ -57,9 +57,10 @@ for top in (C, W + "/agent_state", W + "/docs"):
 PY
 (cd "$W/.claude/agents"; shopt -s nullglob; g=(generated/*.md); [ ${#g[@]} -eq 0 ] || bash _sync-contract.sh "${g[@]}" >/dev/null)
 cd "$W"; printf '%s\n' node_modules .claude/agents/ .claude/commands/ .claude/skills/ .claude/templates/ .claude/scripts/ .claude/hooks/ >> .git/info/exclude
-git add -A; git -c user.name=replay -c user.email=replay@localhost commit -q --allow-empty -m "Replay start: $(basename "$PROJECT") $COMMIT"
 # a run left active would make the Stop hook continue the whole pipeline
 [ ! -f agent_state/autonomous/run.json ] || python3 -c 'import json;p="agent_state/autonomous/run.json";d=json.load(open(p));d["active"]=False;json.dump(d,open(p,"w"))'
+git add -A; git -c user.name=replay -c user.email=replay@localhost commit -q --allow-empty -m "Replay start: $(basename "$PROJECT") $COMMIT"
+git show-ref -q refs/heads/main || git branch main                # /workstream and /review compare with it
 if [ -n "$AGENT" ]; then
   ASK="Start exactly one agent with the Agent tool, in the foreground: subagent_type \"$AGENT\", with the text between the lines as its prompt, unchanged. Open no files and do nothing else before or after. When it returns, reply with its final message.
 -----
