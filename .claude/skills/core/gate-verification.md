@@ -121,6 +121,13 @@ with `model: fable` (see `model-routing.md`), in a fresh context that did not pr
 that contradicts it. Default to REFUTED if you cannot positively confirm."
 ```
 
+**State each claim as a requirement the product must meet** ("a user of tenant A can't read tenant B's orders, FR-012"),
+never as "our list of known limits is complete". A list like that can always be refuted with one more example, and in a
+measured build it was, twice, for 20 minutes of new commits and full re-runs. Sort each counterexample:
+- **It breaks a requirement, a security property or a settled decision's rule** → REFUTED. It blocks, as before.
+- **It breaks none of them** → the claim stands. Collect these and record them once, as known limits, after the gate
+  passes. They change no code, so they re-run nothing. If you can't say which it is, treat it as REFUTED.
+
 Majority-refute → the item fails regardless of the gate_score. Reserve Layer 3 for items where
 a false pass is expensive; running it on everything is wasteful.
 

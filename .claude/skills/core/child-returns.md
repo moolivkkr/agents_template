@@ -71,6 +71,7 @@ handles it and relaunches you.
    | `PARTIAL` (INCOMPLETE verdict, or the second opinion couldn't run) | Interactive: show the user and ask whether to accept the verdict or decide themselves. `--auto`: a non-security topic continues with the verdict (relaunch, set `applied`) and goes to the review list. A security topic stops the run for the user (`/autonomous`: `awaiting_human`). |
    | `BLOCKED <topic>: already decided by D-NNN` | Relaunch the requester with `DECISION <topic>: see D-NNN`, then withdraw the request (`"status": "withdrawn"`, a `withdrawn_reason` that cites the D-NNN). |
    | `BLOCKED` with request problems | Relaunch the requester to fix its request, then run the moderator again. |
+   | `NEEDS_INPUT` (the topic was already debated twice) | Breaks no requirement: record it as a known limit (`remember.sh decide`), restore the request file the last verdict answered, and go on. Breaks a requirement: the owning role fixes the code; if no option can meet it, ask the user. Security: always ask the user. |
    | `NEEDS_INPUT` (missing data or an ambiguous requirement) | Handle it as the `NEEDS_INPUT` row above. The question goes to the user, not to a debate. |
 
 5. **Escalating yourself:** when the parent itself needs a decision (an architectural failure in a

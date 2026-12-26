@@ -377,7 +377,7 @@ single message with all its agents:
 | 1 | Wave 3.5 deploy | 3a unit, 3b integration, `ui_test_agent`, `mobile_test_agent`; all of Track A except `code_quality_verifier` and `mobile_platform_auditor`; `spec_impl_reconciler`; `acceptance_test_agent` (after its pre-step); `reliability_agent` |
 | 2 | batch 1 | `e2e_orchestrator`, `mobile_e2e_orchestrator`, `code_quality_verifier` (it also reads the tests). `mobile_platform_auditor` follows the device run |
 | 3 | batch 2 | `test_runner` (3v). Then `spec_test_reconciler`, which needs its results. Then `performance_agent` and `system_test_agent`, each alone: load and restarts would spoil the others' results |
-| 4 | batch 3 | One fix round for everything found in 1-3 (Wave 4 fix loop), then Wave 5v |
+| 4 | batch 3, with **every** report of batches 1-3 written | One fix round for everything found in 1-3 (Wave 4 fix loop), then Wave 5v |
 
 - Record `wave4_sha` just before batch 1. Test files committed later are read by `code_quality_verifier` and
   `spec_test_reconciler`, and Wave 5v reviews the security of everything after that commit.
@@ -385,6 +385,9 @@ single message with all its agents:
   a browser, `spec_impl_reconciler`) while it runs, and the ones that need `APP_BASE_URL` when it is healthy.
 - Nobody edits product code during batches 1-3. Findings wait for the one fix round, so every report describes the
   same code. The exception is an app that doesn't start: fix that first.
+- **No fix round before the last first review.** List the roster's agents without a report before you start batch 4. In a
+  measured build `code_quality_verifier` first ran after the fixes and found a real bug, which cost a second round. If a
+  debate holds up batch 4, use the wait to finish batches 2 and 3.
 - **One owner per expensive check.** Repeat runs, mutation testing and the full regression belong to `test_runner`;
   extra browsers and accessibility settings to `e2e_orchestrator` and `accessibility_auditor`. Builders and test
   writers don't run them as well.
@@ -928,6 +931,20 @@ Fill the Writer-vs-Independent table; any mismatch in totals or failures is BLOC
 Produce: agent_state/phases/${PHASE}/reports/test_results.md + test_results.json"
 ```
 
+### Before 3v: test changes are explained (seconds, no agent)
+
+Run this as soon as the test writers have returned and committed, and again after a fix round that touched tests. Found
+later, a missing comment means a new commit and a full re-run of every tier.
+
+```bash
+W="$(mktemp -d)/weakening.json"
+python3 .claude/hooks/tc-inventory.py --phase "${PHASE}" --diff-base "$(cat agent_state/phases/${PHASE}/base_sha)" --out "$W" >/dev/null
+jq -r '(.weakening_unacknowledged[] | "⛔ \(.kind) \(.file):\(.line) needs \(.needs // "an acknowledgement")"),
+       (.test_change_invalid[] | "⛔ invalid TEST-CHANGE \(.file):\(.line)")' "$W"
+```
+Each line goes back to the writer of that test: undo the change, or add the `TEST-CHANGE` comment with the real reason.
+A skip in a new test counts too. Start `test_runner` when nothing is printed. `spec_test_reconciler` still runs the whole check.
+
 ### Wave 3 Verification (every scheduled track must pass)
 
 ```bash
@@ -1239,7 +1256,11 @@ For each report with BLOCKING findings:
      screens, the tier's test agent for tests) with the findings, the Test Failure Recovery
      Guardrails and the Wave 2A RULES + BUILD GATE. Never a generic "fix it" agent: it has no skill
      packs and no guardrails (board review DEV-08).
-  2. Re-spawn ONLY the reviewer/reconciler that raised them. Code changed, so the test evidence is
+  2. Re-spawn ONLY the reviewer/reconciler that raised them, with `MODE: re-review` on its own line in the prompt, its
+     first report and `git diff <sha of that report>..HEAD`. It re-checks every earlier finding and reviews the whole
+     diff and what that reaches as new code. Its brief then tells it to open the parts it needs instead of
+     all of it. Leave `MODE: re-review` out for `spec_test_reconciler`, and for any reviewer when the specs changed
+     or the fix replaced most of what it reviewed: those get a full review. Code changed, so the test evidence is
      now stale; Wave 5v refreshes it before the gate (the gate rejects stale evidence).
   3. Repeat max 2 rounds per report. If still BLOCKING after 2 rounds → carry to Wave 5 as a
      classified failure, or, if architectural, raise a debate yourself (child-returns.md § Escalating yourself).
@@ -1373,7 +1394,7 @@ When anything is stale: step 1, then steps 2, 3 and 5 together, then step 4 last
    `sdlc-graph.py gate --tc-only --results reports/test_results.json reports/acceptance_report.json reports/performance_results.json reports/e2e_results.json [reports/mobile_e2e_results.json …] --diff-base …`.
    Otherwise the gate reads a Wave 4 inventory in which acceptance/performance rows are still UNTESTED.
 5. **Re-review security** (SEC-07) when code changed after Wave 4. Re-spawn `security_reviewer`
-   (subagent_type: security_reviewer) scoped to
+   (subagent_type: security_reviewer), with `MODE: re-review` on its own line, scoped to
    `git diff $(cat $P/wave4_sha)..HEAD -- . ':(exclude)agent_state'`, then re-run its fix loop if it
    finds anything.
 

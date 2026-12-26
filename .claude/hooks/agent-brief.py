@@ -76,7 +76,8 @@ def main():
         if os.environ.get("SDLC_BRIEF") == "0" or not re.fullmatch(r"\w+", role) or not os.path.exists(os.path.join(root, "docs/BRD.md")):
             return
         text = f"{ti.get('description', '')} {ti.get('prompt', '')}"
-        ready = [] if spawn else [x["line"] for x in prepared(root, ev.get("session_id"), role, time.time())]
+        got = [] if spawn else prepared(root, ev.get("session_id"), role, time.time())
+        ready = [x["line"] for x in got]
         n = phase_of(root, text)
         if n is None and not ready:
             return
@@ -89,7 +90,8 @@ def main():
                         f"{os.path.join(HERE, 'sdlc-graph.py')} ...`, so that it answers from your own code and not from the main checkout.")
             if line:
                 with open(os.path.join(root, "agent_state/graph/briefs/prepared.jsonl"), "a") as f:
-                    f.write(json.dumps({"ts": time.time(), "session": ev.get("session_id"), "role": role, "line": line}) + "\n")
+                    f.write(json.dumps({"ts": time.time(), "session": ev.get("session_id"), "role": role, "line": line,
+                                        "again": bool(re.search(r"^\s*MODE: re-review\s*$", ti.get("prompt") or "", re.M))}) + "\n")
             return
         lines = ready or [brief(root, n, role)]
         if not lines[0]:
@@ -101,12 +103,18 @@ def main():
         short = lambda l: re.sub(r"(\S+)\.md (\S+-2\.md)(?: \S+-\d+\.md)*? (\S+-(\d+)\.md)(?= \()", r"\1.md, then \1-2.md to \1-\4.md", l)
         line = short(lines[0]) if len(lines) == 1 else ("Several agents with your role start now, one per component. Take the ONE brief whose "
                "file name matches the spec or requirements in your prompt:\n" + "\n".join(map(short, lines)))
+        opening = ("Open every file of your brief in your first turn with the Read tool, one call per file, all in one message. ")
+        if got and all(x.get("again") for x in got):
+            opening = ("This is a re-review. In your first turn open the FIRST file of your brief (facts, decisions, and what starts where), your "
+                       "earlier report and the diff. From the other files open every section that an earlier finding, the diff or a requirement it "
+                       "touches depends on (`grep -n` the heading or ID, then Read those lines); when unsure, open the section. Run "
+                       "`sdlc-graph.py impact \"<changed name>\"` for each changed function and check what it reaches. ")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext":
-              f"{line}\nOpen every file of your brief in your first turn with the Read tool, one call per file, all in one message. "
+              f"{line}\n{opening}"
               f"Every document after HOLDS is in it word for word, as it is now in phase {n}, with line numbers: don't open or `cat` it as "
               "well, even when your prompt or your agent file names it. Don't run `context` or "
               "`diff-context` again. Anything else: `sdlc-graph.py find \"<words>; <other words>\"` for a topic in the documents, "
-              "`consumers \"<name>; <name>\"` for where functions or types are defined and used, before a text search. For a fix or a re-review, read only the parts that the findings name."}}))
+              "`consumers \"<name>; <name>\"` for where functions or types are defined and used, before a text search. For a fix, read only the parts that the findings name."}}))
     except Exception as e:                                  # noqa: BLE001 — a bug here must never stop an agent
         try:
             with open(os.path.join(root, "agent_state/graph/briefs-errors.log"), "a") as f:

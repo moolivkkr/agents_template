@@ -91,12 +91,20 @@ python3 .claude/hooks/debate-status.py --request-sha <topic>     # REQUEST_SHA f
   reverses it, and the ledger doesn't hold two live answers under two topics.
 - **A stale verdict or override:** the request changed since it was judged, or a BRD row or fact it
   cites changed. `request_sha` covers both. Run the debate again:
+  First count the topic's earlier rounds (`rounds` in the `--json` listing). At 2 or more, and no BRD row or fact it cites
+  changed since the last one, don't debate it again: return `NEEDS_INPUT <topic>` with the new counterexample, whether
+  it breaks a requirement, and the current verdict (protocol § Limits, "Rounds per topic").
   1. Archive the old round first. Move every `agent_state/debates/<topic>.*` file except
      `<topic>.request.json` into `agent_state/debates/archived-<UTC timestamp>/`.
      `debate-status.py` ignores subdirectories. Otherwise an old second opinion, brief or override
      is read as part of the new round.
   2. Pass the old verdict's `decision_id` (or the override's entry) to the arbitrator as
      `PRIOR DECISION: D-NNN`, so the new entry reverses it.
+  3. Give the researchers the earlier round's case set and the new counterexamples, so every option is measured on all of them.
+
+**Options that can be run** (a calculation, a query, an algorithm): write one shared case set to
+`agent_state/debates/<topic>.cases.md` before the researchers start, and tell each to run its option on all of it
+(protocol § Limits, "Rounds per topic", says what it must cover). Give the results of all options to the arbitrator as one table.
 
 ### 2. Fix the presentation order
 

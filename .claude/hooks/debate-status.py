@@ -502,6 +502,10 @@ def build(root, phase=None):
         item = {"topic": t, "phase": req_phase, "impact": impact, "domain": domain,
                 "blocking": (req or {}).get("blocking", True) is not False, "from_agent": (req or a or {}).get("from_agent"),
                 "request": req_rel, "verdict_file": ver_rel, "files": files, "problems": [], "review": [], "gate": []}
+        # rounds judged so far: this verdict plus the ones the moderator archived before a reopening
+        item["rounds"] = len(glob.glob(os.path.join(ddir, "archived-*", glob.escape(t) + ".verdict.json"))) + (ver is not None)
+        if item["rounds"] > 2:
+            item["review"].append(f"debated {item['rounds']} times (the limit is 2): say what each round added")
         if req is not None:
             item["problems"] += ["request: " + x for x in request_problems(req, req_rel)]
         derived = None

@@ -117,7 +117,7 @@ For each behaviour, derive cases from the spec (`test-case-generation.md` Tier 1
 ### Phase 3: Write the tests
 1. **Names carry TC IDs**: `t.Run` names or table `name:` fields (Go), `it`/`test` titles (JS/TS),
    function names or parametrize ids (pytest). Comments don't count (`test-case-traceability.md`).
-2. Use table-driven tests for multi-case functions, and Arrange → Act → Assert.
+2. Use table-driven tests for multi-case functions, with **one named, separately reported case per example**, and Arrange → Act → Assert.
 3. **Mock only true external boundaries.** Hand-written fakes for internal ports are fine. Never mock
    the unit under test or its own package's helpers.
 4. Keep tests deterministic: inject the clock, seed randomness, no real network, no shared mutable

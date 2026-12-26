@@ -239,6 +239,8 @@ failure, and JUnit to the phase's junit dir.
 One spec per workflow row: happy path, validation → fix → succeed, conflict recovery, permission
 boundary, network-failure recovery, and persistence after reload. Data is created through the
 product's API as the persona, with run-unique identifiers. Never through a seed endpoint.
+The examples of a calculation or validation rule belong to the unit tier; here, a few show that the screen is wired to it,
+unless the spec row lists more.
 
 - **Data round trip.** A workflow that enters data asserts each value the user typed or chose, exactly,
   everywhere it shows up: the list row, the detail page, after a reload, and in the edit form's prefill.
