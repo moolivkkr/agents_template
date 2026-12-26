@@ -2,10 +2,9 @@
 
 **Result: with rules tested during planning, the third build of the same product cost $42.53 and took 82 minutes. The second cost
 $78.02 and took 105.** It needed no debate, and reviewers found no wrong calculation. It still cost more than the first build (about
-$31), which used fewer agents. About 13 of its 82 minutes were wasted waiting, which is now fixed in the rules but not tried in a build.
-Each build ran once.
+$31), which used fewer agents. About 13 of its 82 minutes were wasted waiting, which didn't happen again in the fourth build. The fourth cut planning cost by 32% but cost only 8% less in total, and its final check didn't pass. Each build ran once.
 
-The first part of this report compares the first two builds and explains why the second was so expensive. The third build follows.
+The first part of this report compares the first two builds and explains why the second was so expensive. The third and fourth builds follow.
 
 ## What was compared
 
@@ -185,7 +184,33 @@ Each agent was run alone on a copy of the third build with faults planted in it,
 | Dependency scan | 1 / 2 | 16,300 → 10,600 | 437,000 → 323,000 (−26%) | $0.64 → $0.55 | 4 of 4 in every run |
 | Security re-check | 2 / 2 | 19,500 → 8,600 | 678,000 → 507,000 (−25%) | $1.04 → $0.93 | 4 of 4 in every run |
 
-Together this saves about $0.35 in a build with one run of each. The runs cost $7. They vary: the security re-check used 38% less in one pair and 11% less in the other. The project is small, the new briefs haven't been used in a full build, and the first security review's brief is unchanged.
+Together this saves about $0.35 in a build with one run of each. The runs cost $7. They vary: the security re-check used 38% less in one pair and 11% less in the other. The project is small, and the first security review's brief is unchanged.
+
+## The fourth build: is it cheaper now?
+
+Same brief again, from the start, with the narrower briefs, without the list of installed skills, and with the fixes made after the third build. Costs here include planning, which the third build's $42.53 leaves out.
+
+|  | Third | Fourth | Change |
+|---|---|---|---|
+| Planning: cost | $22.13 | $15.00 | −32% |
+| Planning: time | 36 min | 27 min | −26% |
+| Brief to start of the final check | 93.5 min | 70.8 min | −24% |
+| First final check | 14.5 min | 19.1 min | +32% |
+| Final checks on Fable, total | $9.95 | $12.79 | +29% |
+| Total cost | $64.66 | $59.33 | −8% |
+| Total running time | 118 min | 104 min | −12% |
+| Gate | passed | not passed | — |
+| Agent look-ups that missed the index | 60 | 42 | −30% |
+| Input tokens spent on those misses | 1.8% | 1.0% | — |
+
+- **Planning got clearly cheaper and faster.** Part of the gain is that nothing had to be repeated after a blocked command.
+- **The three narrower briefs saved input tokens in a full build too:** browser test run 45%, dependency scan 44%, security re-check 25%.
+- **No time was lost waiting for another agent's missing file.** That cost the third build about 12 minutes.
+- **Coding, acceptance tests and accessibility checks used more** (34%, 175% and 50% more input tokens). This build has more tests (457 against 272) and its reviews listed a few more product faults.
+- **The final check is now the most expensive step,** 22% of the total. It failed the build twice over one claim, "no rounding noise", because very long calculations can show wrong digits. The requirement never said how far it holds. After the owner accepted the fault and the wording was narrowed, the second check found a shorter example (44 repeated equals instead of 278) that the new wording still covered.
+- **What changed because of it:** a claim copies its limits word for word from the requirement, and planning flags a "never" or "always" about results, sizes or times that doesn't say where it holds. Security, privacy, isolation and data-loss rules stay absolute. The planning rule hasn't been tried in a build.
+
+One build each, so differences of a few dollars mean nothing, and the fourth didn't pass its gate, so the totals don't cover the same work. The 38 fixed checks of the finished app weren't run on it. In the third build the last checker tried at most about 170 key presses in a row, so that build may hide a similar fault.
 
 ## The index, agent by agent
 
@@ -308,7 +333,7 @@ Never run: `brd_analyzer`, `brd_interviewer`, `brd_writer` (these run only insid
 - One build each, from different plans, so differences of a few minutes or dollars mean nothing. The large gaps in cost come from
   causes that can be named, but another build could avoid them by luck.
 - A calculator has no server, database, sign-in or tenants. Those steps were tried on the large project one agent at a time, not in a full build.
-- The planning rules were tried in one build and in single-agent runs. The fixes made after the third build are covered only by tests and wording.
+- The planning rules were tried in two builds and in single-agent runs. The rule about requirements without a range is covered only by a test of its wording.
 - Phases 2 and 3 of the calculator weren't rebuilt.
 
 To measure the saving exactly, one approved plan would have to be built with the old and the new rules side by side.
