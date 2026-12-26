@@ -383,6 +383,10 @@ single message with all its agents:
 | 3 | batch 2 | `test_runner` (3v). Then `spec_test_reconciler`, which needs its results. Then `performance_agent` and `system_test_agent`, each alone: load and restarts would spoil the others' results |
 | 4 | batch 3, with **every** report of batches 1-3 written | One fix round for everything found in 1-3 (Wave 4 fix loop), then Wave 5v |
 
+- **An agent that needs another agent's file starts after that agent has returned,** and only if the file is there. Never tell an
+  agent to wait or check for a file. In one build `test_runner` was refused after 25 seconds, and `spec_test_reconciler`, started with
+  it, checked for its results for 12 minutes.
+- In spawn prompts, don't add "stop on any refusal": the operating contract says when an agent stops and when it carries on.
 - Record `wave4_sha` just before batch 1. Test files committed later are read by `code_quality_verifier` and
   `spec_test_reconciler`, and Wave 5v reviews the security of everything after that commit.
 - If the deploy takes over 2 minutes (a cluster), start the batch 1 agents that only read code (3a, 3b, reviewers without

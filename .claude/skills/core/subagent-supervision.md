@@ -70,7 +70,8 @@ BUDGET: calls=60 minutes=30 no_progress=30
   4 times in a row): every tool is denied except a short wrap-up window (`git add`/`commit`/`status`/
   `diff`, writing the checkpoint). The agent returns `PARTIAL budget:<kind>` with its checkpoint path.
 - **At 2 permission refusals** (guard, auto-mode classifier, RBAC, quota): the agent is stopped. It
-  may make one commit of finished work, then returns `BLOCKED <refusal>`.
+  may make one commit of finished work, then returns `BLOCKED <refusal>`. After one refusal of something the
+  assignment doesn't need, it leaves that out, finishes, and quotes the refusal.
 
 Defaults and per-type limits: `agent_state/config/budget-policy.json`
 ```json

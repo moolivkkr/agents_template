@@ -149,6 +149,8 @@ ok "brief hook: none while /accept covers every phase" '[ -z "$(hook acceptance_
 echo "{\"active\":true,\"status\":\"running\",\"phase\":0,\"next_step\":\"init\"}" > "$B/agent_state/autonomous/run.json"
 ok "brief hook: during /init (phase 0) the first phase 1 agents get one" 'hook phase_assumptions_analyzer | grep -q "BRIEF phase_assumptions_analyzer"'
 rm "$B/agent_state/autonomous/run.json"; touch "$B/agent_state/phases/1/gate.passed"
+ok "every agent knows what to do after a refused command, and stops only its own servers" 'for f in $(grep -rl "BEGIN operating-contract" .claude/agents --include="*.md" --include="*.tmpl"); do grep -q "A refused command:" "$f" && grep -q "Stop only what you started" "$f" || { echo "$f"; exit 1; }; done'
+ok "develop: no agent waits for another agent's file" 'grep -q "Never tell an$" .claude/commands/develop-orchestrator.md && grep -q "starts after that agent has returned" .claude/commands/develop-orchestrator.md'
 ok "brief hook: none when no phase is open" '[ -z "$(hook unit_test_agent)" ]'
 # the usage checker, on made-up session logs
 L="$W/logs/s1/subagents"; mkdir -p "$L"; BF="agent_state/graph/briefs/phase-1/unit_test_agent.md"
