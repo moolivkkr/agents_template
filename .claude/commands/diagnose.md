@@ -110,7 +110,12 @@ Expected behavior:
 
 ## Step 3 — Read Implementation (Actual Behavior)
 
-Read the source files for `${COMPONENT}`:
+Get the path from the code index first, then read only the spans it lists:
+```bash
+python3 .claude/hooks/sdlc-graph.py flow "POST /api/v1/…"      # or a symbol: handler → service → repository → tables
+python3 .claude/hooks/sdlc-graph.py consumers <symbol>          # who else calls the suspect function
+```
+If it prints an error or no route, read the source files for `${COMPONENT}`:
 - Route handler / controller
 - Service layer
 - Repository / data access layer

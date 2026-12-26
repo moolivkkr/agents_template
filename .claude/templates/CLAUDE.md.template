@@ -22,6 +22,13 @@ assumption** in prompts, specs, or model training. If a task references anything
 
 ---
 
+## Finding your way around the code
+
+Before you grep or open files to learn who uses something, what a change reaches, or how a request flows, ask the code
+index: `python3 .claude/hooks/sdlc-graph.py consumers | impact | flow <symbol | file | "METHOD /path">` (`consumers` also
+takes `table:NAME`; `flow` takes no file). It refreshes itself. Read only the lines it names, and check
+`possible_callers` yourself. Search text for strings, config and comments, or when it fails.
+
 ## Asking about this project
 
 Only if `agent_state/config/graph-policy.json` has `"interactive": true` (off by default): for questions about

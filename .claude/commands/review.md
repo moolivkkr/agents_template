@@ -70,7 +70,7 @@ Writes: `agent_state/review/spec_compliance_review.md`
 ## Step 1 — Correctness (`code_reviewer_I`)
 
 **Agent:** `code_reviewer_I`
-**Reads:** the changed code with its callers, Design Constraints, and the spec if there is one
+**Reads:** the changed code with its callers (`sdlc-graph.py diff-context --base <sha>`, then `consumers <symbol>`), Design Constraints, and the spec if there is one
 
 Checks:
 - Logic, boundary and state errors; concurrency, transactions, partial failure, retries, resource leaks

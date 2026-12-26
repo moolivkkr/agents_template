@@ -2002,7 +2002,7 @@ class Graph:
         self.db.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)",
                         (rel, kind, hashlib.sha256(raw).hexdigest(), st.st_size, int(st.st_mtime_ns)))
 
-    def build(self, incremental=False):
+    def build(self, incremental=False, export=True):
         t0 = time.time()
         lockf = open(os.path.join(self.dir, ".lock"), "w")
         fcntl.flock(lockf, fcntl.LOCK_EX)
@@ -2052,8 +2052,10 @@ class Graph:
             if mode == "full":
                 self.set_meta("full_built_at", now_iso())
                 self.set_meta("full_head", head or "")
+            stale = bool(changed or removed or self.meta("export_stale") == "1" or not os.path.exists(os.path.join(self.dir, "graph.jsonl")))
+            self.set_meta("export_stale", "1" if stale and not export else "0")
             self.db.commit()
-            if changed or removed or not os.path.exists(os.path.join(self.dir, "graph.jsonl")):
+            if stale and export:                  # a text dump for diffs, written by `build`: queries never read it
                 self.export()
             self.stats = {"mode": mode, "files": len(cur), "reindexed": changed, "removed": removed,
                           "seconds": round(time.time() - t0, 2), "head": head}
@@ -4869,7 +4871,7 @@ def main(argv=None):
         if a.cmd == "gate":
             g.build(incremental=False)          # the gate always reads a full rebuild
         elif not a.no_refresh:
-            g.build(incremental=True)
+            g.build(incremental=True, export=False)
     except (sqlite3.Error, OSError) as e:
         print(f"sdlc-graph: GRAPH UNAVAILABLE ({e}) — fall back to the pre-graph procedure and say so", file=sys.stderr)
         return 4

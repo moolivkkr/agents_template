@@ -100,10 +100,36 @@ derived from it as stale; `/recon` and `/accept` do that.
 | `build [--incremental]` | `/develop` Wave 0c, `/accept`, `/map`. Every query also refreshes the graph incrementally first. |
 | `context --agent ROLE --phase N` | Developers, test writers, `code_quality_verifier`, `tenant_isolation_verifier`, `migration_safety_reviewer`, `accessibility_auditor`, `ui_standards_auditor`, `spec_impl_reconciler`: their TC rows and the only spec sections to read |
 | `diff-context [--base SHA]` | `code_reviewer_I`/`II`, `security_reviewer`: changed symbols and the endpoints, tables, TCs and FRs they touch |
-| `consumers` / `impact` / `trace` / `orphans` | `breaking_change_reviewer`, `code_reviewer_II`, `spec_impl_reconciler`; `requirements_brd_reconciler` (`trace` / `orphans` for requirements/ ↔ BRD) |
+| `consumers` / `impact` / `flow` | **Every agent and every session, before a text search** (see below) |
+| `consumers --changed-since` / `trace` / `orphans` | `breaking_change_reviewer`, `spec_impl_reconciler`; `requirements_brd_reconciler` (`trace` / `orphans` for requirements/ ↔ BRD) |
 | `tc --phase N` | `spec_writer`, `e2e_orchestrator`, Wave 0c (`--spec-only` TC priorities for the results converters) |
 | `unlocked --phase N` | `e2e_orchestrator`: the e2e scope |
 | `gate --phase N [--tc-only]` | `verify-gate.sh` check (h), `spec_test_reconciler`, Wave 6: the one deterministic TC gate |
+
+## The code index: who uses it, what it reaches, how it flows
+
+| Question | Command |
+|---|---|
+| Who calls, imports or reads this? | `consumers <symbol \| file \| "METHOD /path" \| table:NAME>` |
+| What does a change reach? | `impact <symbol \| file>`: callers hop by hop, endpoints, tests to run |
+| How does a request get to the database? | `flow <symbol \| "METHOD /path">`: route → handler → service → repository → tables |
+
+A name can be qualified: `certpolicy.Enforce`, `certRepo.Revoke`, `path/file.py#Class.method`. An interface or one of its
+methods works too.
+
+**How calls resolve.** Indexing stores each call site with how its receiver is reached. A query follows that through
+imports, declared types, fields, return types and, in Go, interface method sets. So `s.certs.Revoke()` finds the right
+`Revoke`, and every caller comes with the line of the call. When the text doesn't show the receiver's type, the call goes
+under `possible_callers`, never mixed in with the resolved ones. This covers Go (nested `go.mod` files included), Python and
+TypeScript/JavaScript. Java, Kotlin and Rust calls still match by name.
+
+**Not covered:** calls made through reflection, strings or `getattr`, pytest fixtures passed as parameters, and
+object-literal methods in TypeScript (`const api = { list() {} }`).
+
+**How sessions are told.** Framework agents: the operating contract. Built-in agents (`general-purpose`, `Explore`,
+`Plan`): the SubagentStart card. The main session: the SessionStart hook and `CLAUDE.md`. `/diagnose`, `/hotfix` and
+`/review` name the command to run. `tests/code-index-guidance.test.sh` keeps all of these in place. Measurements:
+[docs/evals/graphify/README.md](evals/graphify/README.md).
 
 ## The TC gate and D-002 (warn first)
 

@@ -76,6 +76,9 @@ Hotfix scope:
   Tests:     [test file paths]
 ```
 
+**Blast radius:** run `python3 .claude/hooks/sdlc-graph.py impact <symbol you expect to change>`. Its callers and
+endpoints are what the fix must not break; add its `tests_to_run` to the component's tests in the scoped test step.
+
 **Scope lock:** Only files listed above may be modified. If the fix requires changes outside this component, STOP and recommend `/develop` instead.
 
 ---

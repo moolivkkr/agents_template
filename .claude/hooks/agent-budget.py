@@ -157,9 +157,18 @@ def load_agent(aid, atype, cwd):
     return rec
 
 
+# Built-in agents carry no operating contract, so the index rule reaches them here (framework agents have it already).
+BUILTIN_AGENTS = ("general-purpose", "Explore", "Plan", "claude", "fork")
+INDEX_CARD = ('CODE INDEX: to learn who uses something, what a change reaches, or how a request flows, run `python3 '
+              '.claude/hooks/sdlc-graph.py` with `consumers <symbol | file | "METHOD /path" | table:NAME>`, `impact <symbol | '
+              'file>` or `flow <symbol | "METHOD /path">` before you grep or open files, then read only the lines it names. '
+              "`callers` are resolved; check `possible_callers` yourself. Search text for strings, config and comments. ")
+
+
 def card(rec):
     L = rec["limits"]
-    return (f"BUDGET (enforced by a hook, not advisory): at most {L['calls_hard']} tool calls, {L['minutes_hard']} "
+    index = INDEX_CARD if rec.get("agent_type") in BUILTIN_AGENTS and os.path.exists(".claude/hooks/sdlc-graph.py") else ""
+    return index + (f"BUDGET (enforced by a hook, not advisory): at most {L['calls_hard']} tool calls, {L['minutes_hard']} "
             f"minutes, and {L['no_progress_hard']} calls without progress (a commit or a file edit). You get a "
             f"warning at {L['calls_soft']} calls / {L['minutes_soft']} min. At a warning: finish the current unit, "
             "commit, write your checkpoint (done / todo / the next command to run) and return PARTIAL. At the hard "
