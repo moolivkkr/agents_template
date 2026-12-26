@@ -3230,7 +3230,7 @@ def write_brief(g, a, phase, role):
     if "maps" in parts:                                    # the main session coordinates: where everything is, not its text
         maps = [f for f in ("docs/BRD.md", "docs/IMPLEMENTATION_GUIDELINES.md", f"{P}/PHASE_PLAN.md", f"{P}/phase_context.md", f"{P}/DESIGN_INDEX.md",
                             f"agent_state/phases/{phase}/DISCUSSION.md", *specs) if have(f)]
-    while sum(map(len, body)) > (WHOLE_MAX_CHARS if role in WHOLE_READERS and "SDLC_BRIEF_MAX_TOKENS" not in os.environ else BRIEF_MAX_CHARS):
+    while sum(map(len, body)) > (REVIEW_BRIEF_CHARS * 6 // 10 if light else WHOLE_MAX_CHARS if role in WHOLE_READERS and "SDLC_BRIEF_MAX_TOKENS" not in os.environ else BRIEF_MAX_CHARS):
         big = max((k for k, b in enumerate(body) if (m := re.match(r"## ((?:docs|agent_state)/\S+)", b)) and m.group(1) not in keep), key=lambda k: len(body[k]), default=None)
         if big is None or len(body[big]) < 8000:
             break
