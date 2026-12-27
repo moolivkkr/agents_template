@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """workspace-setup.py: reads a workspace definition, decides what each of its folders needs, and installs that.
 
-  workspace-setup.py [PATH] [--apply] [--mode warn|enforce|off] [--main DIR] [--as NAME=project|plain|skip ...] [--busy-ok] [--json]
+  workspace-setup.py [PATH ...] [--apply] [--mode warn|enforce|off] [--main DIR] [--as NAME=project|plain|skip ...] [--busy-ok] [--json]
 
-PATH: a *.code-workspace file (VS Code, Cursor), or a folder: its *.code-workspace, else .gitmodules, go.work, or the repositories in it.
+PATH is one of
+  a workspace file   *.code-workspace (VS Code, Cursor, Devin Desktop and other editors built on VS Code), *.sublime-project, .idea/jb-workspace.xml or
+                     .idea/modules.xml (JetBrains), *.sln, *.slnx (Visual Studio), *.xcworkspace (Xcode), .gitmodules, go.work
+  a folder           the first of these files in it that names several folders, else the repositories in it
+  several folders    the main one first; for tools that keep no such file (Zed, Grok Build, a terminal)
 Without --apply it only shows the plan. What a folder gets:
   main      the folder sessions start in (the first one, or --main): .claude/hooks/workspace.py, .claude/workspace.json, one settings entry per event
   project   a repository that uses the framework: its hooks and settings brought up to date (startup-project-update.sh)
@@ -12,12 +16,15 @@ Without --apply it only shows the plan. What a folder gets:
   worktree  a linked worktree: nothing; it counts as its repository
 Never commits, never removes or changes settings of yours. A folder where a Claude session wrote in the last 15 minutes is left alone unless --busy-ok.
 Exit: 0 done or nothing to do, 1 something was left out, 2 bad input."""
-import argparse, glob, json, os, re, shutil, subprocess, sys, time
+import argparse, glob, json, os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+from urllib.parse import unquote
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 EVENTS = ("SessionStart", "PreToolUse", "PostToolUse", "PermissionDenied", "SubagentStart", "SubagentStop", "TaskCreated", "TaskCompleted", "Stop", "StopFailure")
-COMMAND = 'python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/workspace.py'
+# Claude Code and Grok Build set the first variable, Devin the second
+COMMAND = 'python3 "${CLAUDE_PROJECT_DIR:-${DEVIN_PROJECT_DIR:-.}}"/.claude/hooks/workspace.py'
 CODE = re.compile(r"\.(go|py|ts|tsx|js|jsx|mjs|rs|java|kt|kts|scala|rb|php|cs|c|cc|cpp|h|hpp|swift|m|dart|ex|exs|clj|sql|vue|svelte|tf|proto|sh)$")
 NOT_CODE = re.compile(r"(^|/)(\.claude|\.github|docs?|artifacts|presentations?|node_modules|vendor|scripts?|requirements|contracts)/")
 
@@ -37,38 +44,117 @@ def jsonc(text):
     return json.loads(re.sub(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])', lambda m: m.group(1) or "", text))
 
 
-def definition(path):
-    """(what was read, [(name, folder)]) with the first folder the one that sessions start in."""
-    path = os.path.realpath(os.path.expanduser(path))
-    if os.path.isdir(path):
-        fs = sorted(glob.glob(os.path.join(path, "*.code-workspace")))
-        if len(fs) > 1:
-            raise Bad("several workspace files, name one: " + ", ".join(map(os.path.basename, fs)))
-        if fs:
-            return definition(fs[0])
-        name = lambda ps: [(os.path.basename(path), path)] + [(os.path.basename(p), p) for p in ps]
-        if os.path.isfile(os.path.join(path, ".gitmodules")):
-            out = git(path, "config", "-f", ".gitmodules", "--get-regexp", r"\.path$") or ""
-            return ".gitmodules", name([os.path.realpath(os.path.join(path, l.split(None, 1)[1])) for l in out.splitlines()])
-        if os.path.isfile(os.path.join(path, "go.work")):
-            t = re.sub(r"//.*", "", open(os.path.join(path, "go.work")).read())
-            uses = " ".join(re.findall(r"^use\s*\(([^)]*)\)", t, re.M) + re.findall(r"^use\s+([^\s(]+)", t, re.M)).split()
-            return "go.work", name([p for p in (os.path.realpath(os.path.join(path, u.strip('"'))) for u in uses) if p != path])
-        kids = [os.path.join(path, d) for d in sorted(os.listdir(path)) if not d.startswith(".") and os.path.isdir(os.path.join(path, d, ".git"))]
-        if kids:
-            return "the repositories in the folder", name(kids)
-        raise Bad(f"no *.code-workspace, .gitmodules or go.work in {path}, and no repositories either")
-    if not os.path.isfile(path):
-        raise Bad(f"not found: {path}")
+def repo_of(p):
+    """The repository a file or folder lies in, else the folder itself."""
+    d = p if os.path.isdir(p) else os.path.dirname(p)
+    top = git(d, "rev-parse", "--show-toplevel") if os.path.isdir(d) else None
+    return os.path.realpath(top or d)
+
+
+def folders_key(f):
+    """VS Code and everything built on it (Cursor, Devin Desktop, Windsurf, Kiro ...), and Sublime Text: {"folders": [{"name", "path" or "uri"}]}."""
     try:
-        doc = jsonc(open(path, encoding="utf-8").read())
-        folders = doc["folders"]
-        out = [(f.get("name") or "", os.path.realpath(os.path.join(os.path.dirname(path), os.path.expanduser(f["path"])))) for f in folders if "path" in f]
+        doc = jsonc(open(f, encoding="utf-8").read())
+        out = []
+        for x in doc["folders"]:
+            p = x.get("path")
+            if p is None and str(x.get("uri", "")).startswith("file://"):
+                p = unquote(x["uri"][7:])
+            if p is None and x.get("uri"):
+                print(f"workspace-setup: left out, not on this machine: {x['uri']}", file=sys.stderr)
+            if p is not None:
+                p = os.path.realpath(os.path.join(os.path.dirname(f), os.path.expanduser(p)))
+                out.append((x.get("name") or os.path.basename(p), p))
+        return out
     except (ValueError, KeyError, TypeError, AttributeError) as e:
-        raise Bad(f"{path} isn't a workspace definition with \"folders\": {e}")
-    if not out:
-        raise Bad(f"{path} lists no local folders")
-    return os.path.basename(path), [(n or os.path.basename(p), p) for n, p in out]
+        raise Bad(f"{f} isn't a workspace definition with \"folders\": {e}")
+
+
+def xml_paths(f, *names):
+    """The values of these attributes in an XML file."""
+    try:
+        return [e.attrib[n] for e in ET.parse(f).iter() for n in names if e.attrib.get(n)]
+    except (ET.ParseError, OSError) as e:
+        raise Bad(f"{f}: {e}")
+
+
+def jetbrains(f, base):
+    """.idea/jb-workspace.xml: <project path="$PROJECT_DIR$/../api">. .idea/modules.xml: <module filepath="$PROJECT_DIR$/../api/.idea/api.iml">, also of attached projects."""
+    out = []
+    for p in xml_paths(f, "path", "filepath"):
+        p = os.path.realpath(p.replace("$PROJECT_DIR$", base).replace("$USER_HOME$", os.path.expanduser("~")))
+        d = os.path.dirname(p) if p.endswith(".iml") else p
+        d = os.path.dirname(d) if os.path.basename(d) == ".idea" else d
+        out.append(repo_of(d) if p.endswith(".iml") else d)
+    return out
+
+
+def solution(f):
+    """Visual Studio .sln, .slnx and Xcode .xcworkspace: the repositories that their projects lie in."""
+    base = os.path.dirname(f)
+    if f.endswith(".sln"):
+        ps = re.findall(r'^Project\([^)]*\)\s*=\s*"[^"]*",\s*"([^"]+\.\w+proj)"', open(f, encoding="utf-8-sig", errors="replace").read(), re.M)
+    elif f.endswith(".slnx"):
+        ps = [p for p in xml_paths(f, "Path") if re.search(r"\.\w+proj$", p)]
+    else:
+        ps = [p.split(":", 1)[-1] for p in xml_paths(os.path.join(f, "contents.xcworkspacedata"), "location") if not p.startswith(("self:", "developer:"))]
+    return [repo_of(os.path.realpath(os.path.join(base, p.replace("\\", "/")))) for p in ps]
+
+
+def from_file(f):
+    """(label, folders); the first folder is the one that sessions start in."""
+    base, name = os.path.dirname(f), os.path.basename(f)
+    if name in ("jb-workspace.xml", "modules.xml"):
+        base = os.path.dirname(base)
+        ps = jetbrains(f, base)
+    elif f.endswith((".sln", ".slnx", ".xcworkspace")):
+        ps, base = solution(f), repo_of(base)
+    elif name == ".gitmodules":
+        out = git(base, "config", "-f", ".gitmodules", "--get-regexp", r"\.path$") or ""
+        ps = [os.path.realpath(os.path.join(base, l.split(None, 1)[1])) for l in out.splitlines()]
+    elif name == "go.work":
+        s = re.sub(r"//.*", "", open(f).read())
+        ps = [os.path.realpath(os.path.join(base, u.strip('"'))) for u in " ".join(re.findall(r"^use\s*\(([^)]*)\)", s, re.M) + re.findall(r"^use\s+([^\s(]+)", s, re.M)).split()]
+    else:
+        fs = folders_key(f)
+        if not fs:
+            raise Bad(f"{f} lists no local folders")
+        if name.endswith(".sublime-project") and all(p != base for _, p in fs):
+            fs.insert(0, (os.path.basename(base), base))
+        return name, fs
+    ps = [p for p in dict.fromkeys(ps) if p != base]
+    return name, [(os.path.basename(base), base)] + [(os.path.basename(p), p) for p in ps]
+
+
+# in this order; the first that names more than one folder is used
+KINDS = ("*.code-workspace", "*.sublime-project", ".idea/jb-workspace.xml", ".idea/modules.xml", "*.xcworkspace", "*.slnx", "*.sln", ".gitmodules", "go.work")
+
+
+def definition(paths):
+    """(what was read, [(name, folder)]) with the first folder the one that sessions start in."""
+    paths = [os.path.realpath(os.path.expanduser(p)) for p in paths]
+    if len(paths) > 1:
+        if not all(map(os.path.isdir, paths)):
+            raise Bad("several paths must all be folders, the main one first: " + ", ".join(p for p in paths if not os.path.isdir(p)))
+        return "the folders you named", [(os.path.basename(p), p) for p in paths]
+    path = paths[0]
+    if not os.path.exists(path):
+        raise Bad(f"not found: {path}")
+    if os.path.basename(path) == ".idea":
+        path = os.path.dirname(path)
+    if os.path.isfile(path) or path.endswith(".xcworkspace"):
+        return from_file(path)
+    for k in KINDS:
+        fs = sorted(glob.glob(os.path.join(glob.escape(path), k)))
+        many = [x for x in map(from_file, fs) if len({p for _, p in x[1]}) > 1] if fs else []
+        if len(many) > 1:
+            raise Bad("several workspace files, name one: " + ", ".join(x[0] for x in many))
+        if many:
+            return many[0]
+    kids = [os.path.join(path, d) for d in sorted(os.listdir(path)) if not d.startswith(".") and os.path.isdir(os.path.join(path, d, ".git"))]
+    if kids:
+        return "the repositories in the folder", [(os.path.basename(p), p) for p in [path] + kids]
+    raise Bad(f"no workspace file in {path} that names several folders, and no repositories in it. Name the folders yourself, the main one first")
 
 
 def busy(d):
@@ -158,6 +244,11 @@ def main_files(root, source, members, mode):
             k = [h for h in g.get("hooks") or [] if "/.claude/hooks/estate-dispatch.py" not in str(h.get("command"))]
             gone += len(g.get("hooks") or []) - len(k); g["hooks"] = k
         hooks[ev] = [g for g in hooks[ev] if g["hooks"]] if gone else hooks[ev]
+    stale = [h for g in sum((v for v in hooks.values()), []) for h in g.get("hooks") or [] if "/.claude/hooks/workspace.py" in str(h.get("command")) and h["command"] != COMMAND]
+    for h in stale:
+        h["command"] = COMMAND
+    if stale:
+        say.append(f"refresh the router's own command in {len(stale)} settings entries")
     add = [ev for ev in EVENTS if not any("/.claude/hooks/workspace.py" in str(h.get("command")) for g in hooks.get(ev) or [] for h in g.get("hooks") or [])]
     for ev in add:
         hooks.setdefault(ev, []).append({"hooks": [{"type": "command", "command": COMMAND, "timeout": 90}]})
@@ -172,7 +263,7 @@ def main_files(root, source, members, mode):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("path", nargs="?", default="."); ap.add_argument("--apply", action="store_true"); ap.add_argument("--mode", choices=("warn", "enforce", "off"))
+    ap.add_argument("path", nargs="*", default=["."]); ap.add_argument("--apply", action="store_true"); ap.add_argument("--mode", choices=("warn", "enforce", "off"))
     ap.add_argument("--main"); ap.add_argument("--as", dest="roles", action="append", default=[], metavar="NAME=ROLE"); ap.add_argument("--busy-ok", action="store_true")
     ap.add_argument("--json", action="store_true"); ap.add_argument("--no-build", action="store_true"); ap.add_argument("--source"); ap.add_argument("--settings")
     a = ap.parse_args()

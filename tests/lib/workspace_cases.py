@@ -43,6 +43,9 @@ doc = json.load(open(M + "/.claude/workspace.json"))
 check("members: relative paths, warnings first", doc["mode"] == "warn" and [(m["name"], m["path"], m["role"]) for m in doc["members"]] == [("api", "../api", "project"), ("web", "../web", "project"), ("tool", "../tool", "plain")], doc)
 b = snap(T); rc, out = setup("--apply", M)
 check("a second run changes nothing", rc == 0 and {k: v for k, v in snap(T).items() if b.get(k) != v} == {} and "nothing to do" in out, out)
+p_ = M + "/.claude/settings.json"; s_ = open(p_).read(); o_ = json.loads(s_)
+for g_ in o_["hooks"]["PreToolUse"]: g_["hooks"][0]["command"] = 'python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/workspace.py'
+put(p_, json.dumps(o_, indent=2) + "\n"); setup("--apply", M); check("an older command of the router is refreshed, not doubled", open(p_).read() == s_, open(p_).read())
 setup("--apply", "--mode", "enforce", M); setup("--apply", M)
 check("a chosen mode stays", json.load(open(M + "/.claude/workspace.json"))["mode"] == "enforce")
 setup("--apply", "--mode", "warn", M)
@@ -60,6 +63,24 @@ g = repo("mods"); put(g + "/.gitmodules", '[submodule "a"]\n path = libs/a\n url
 j = json.loads(setup("--json", g)[1]); check(".gitmodules", j["source"] == ".gitmodules" and [f["name"] for f in j["folders"]] == ["mods", "a", "b"], j)
 g = repo("gow"); put(g + "/go.work", "go 1.26\nuse (\n ./x // c\n ./y\n)\nuse ./z\n"); [os.makedirs(g + "/" + x) for x in "xyz"]
 j = json.loads(setup("--json", g)[1]); check("go.work", [f["name"] for f in j["folders"]] == ["gow", "x", "y", "z"], j)
+# other editors: two repositories beside the main one, each named in the editor's own file
+def kind(name, files):
+    g = repo("k-" + name)
+    for p, s in files.items(): put(f"{g}/{p}", s)
+    rc, out = setup("--json", g); d = json.loads(out) if rc == 0 else {"folders": [], "source": out}
+    check(f"{name}: main folder first, both repositories", [f["path"] for f in d["folders"]] == [g, A, W], d); return g
+put(A + "/svc/App.csproj", ""); put(W + "/ui/Web.xcodeproj/x", "")
+g = kind("sublime", {"p.sublime-project": '{"folders": [{"path": "../api"}, {"path": "../web", "name": "W"}], "settings": {}}'})
+kind("jetbrains-workspace", {".idea/jb-workspace.xml": '<project version="4"><component name="WorkspaceSettings"><project name="api" path="$PROJECT_DIR$/../api"><vcs id="Git" remoteUrl="https://x/y.git"/></project><project name="web" path="$PROJECT_DIR$/../web"/></component></project>'})
+kind("jetbrains-attached", {".idea/modules.xml": '<project version="4"><component name="ProjectModuleManager"><modules>' + "".join(f'<module fileurl="file://$PROJECT_DIR$/{p}" filepath="$PROJECT_DIR$/{p}"/>' for p in (".idea/k.iml", "../api/.idea/api.iml", "../web/web.iml")) + "</modules></component></project>"})
+kind("visual-studio", {"a.sln": '\ufeffProject("{F}") = "App", "..\\api\\svc\\App.csproj", "{1}"\nEndProject\nProject("{2}") = "folder", "folder", "{3}"\nEndProject\nProject("{F}") = "W", "..\\web\\ui\\W.csproj", "{4}"\n'})
+kind("visual-studio-slnx", {"a.slnx": '<Solution><Folder Name="/f/"><Project Path="../api/svc/App.csproj"/></Folder><Project Path="..\\web\\ui\\W.csproj"/></Solution>'})
+kind("xcode", {"a.xcworkspace/contents.xcworkspacedata": '<Workspace version="1.0"><FileRef location="group:../api/svc"/><FileRef location="self:"/><FileRef location="absolute:' + W + '/ui/Web.xcodeproj"/></Workspace>'})
+kind("one-folder file, then submodules", {"p.sublime-project": '{"folders": [{"path": "."}]}', ".gitmodules": '[submodule "a"]\n path = ../api\n[submodule "b"]\n path = ../web\n'})
+put(T + "/u.code-workspace", json.dumps({"folders": [{"uri": "file://" + M}, {"uri": "vscode-remote://ssh/x"}, {"path": A}]})); rc, out = setup(T + "/u.code-workspace"); check("uri entries: local ones count, remote ones are named and left out", rc == 0 and "vscode-remote://ssh/x" in out and "api  [project]" in out, out)
+j = json.loads(setup("--json", M, A, W)[1]); check("folders named on the command line", [f["name"] for f in j["folders"]] == ["hub", "api", "web"] and j["main"] == M, j)
+check("…with one that doesn't exist: refused", setup(M, T + "/nope")[0] == 2); put(T + "/bad/.idea/modules.xml", "<x"); check("broken XML: refused with a message", setup(T + "/bad")[0] == 2 and "Traceback" not in setup(T + "/bad")[1])
+shutil.rmtree(A + "/svc"); shutil.rmtree(W + "/ui")
 os.makedirs(T + "/par"); repo("par/r1"); repo("par/r2"); j = json.loads(setup("--json", T + "/par")[1]); check("a folder that holds repositories", [f["name"] for f in j["folders"]] == ["par", "r1", "r2"], j)
 put(T + "/par/.claude/settings.json", {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": 'python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/estate-dispatch.py verify-gate.sh'}, {"type": "command", "command": "echo mine"}]}]}})
 setup("--apply", T + "/par"); s = open(T + "/par/.claude/settings.json").read(); check("the earlier router's entries are replaced, yours stay", "estate-dispatch" not in s and "echo mine" in s and s.count("workspace.py") == 10, s)
@@ -129,6 +150,21 @@ check("…and no later agent is taken for the refused one", dirs(ev("SubagentSta
 rc, o, log, e = ev("Stop", sid="s4"); check("enforce: Stop is blocked", rc == 2 and "no from" in e, (rc, e))
 rc, o, log, e = spawn("x\nREPO: web", call="d3", sid="s4"); check("…another project's start isn't", "permissionDecision" not in o and "updatedInput" in o, o)
 check("off for a session", ev("Stop", sid="s4", env={"SDLC_WORKSPACE": "0"})[0] == 0)
+# Devin and Grok Build, with the events from their documentation
+G = {"GROK_HOOK_EVENT": "x"}; V = {"DEVIN_PROJECT_DIR": M}
+def raw(e, env):
+    if os.path.exists(T + "/log"): os.remove(T + "/log")
+    r = subprocess.run(["sh", "-c", json.load(open(M + "/.claude/settings.json"))["hooks"]["PreToolUse"][-1]["hooks"][0]["command"]], input=json.dumps(e), text=True, capture_output=True, cwd=M, env={**ENV, **env})
+    return r.returncode, (json.loads(r.stdout)["hookSpecificOutput"] if r.stdout.strip() else {}), [json.loads(l) for l in open(T + "/log")] if os.path.exists(T + "/log") else [], r.stderr
+grok = lambda tool, inp, e="PreToolUse": raw({"hookEventName": "pre_tool_use", "hook_event_name": e, "sessionId": "g", "cwd": M, "workspaceRoot": M, "toolName": tool, "toolInput": inp, "toolUseId": "t1"}, {**G, "CLAUDE_PROJECT_DIR": M})
+devin = lambda tool, inp, e="PreToolUse": raw({"hook_event_name": e, "session_id": "v", "prompt_id": "p", "tool_name": tool, "tool_input": inp}, V)
+for who, f_, tool, k in (("Grok Build", grok, "spawn_subagent", "prompt"), ("Devin", devin, "run_subagent", "prompt"), ("Devin, another field name", devin, "run_subagent", "task")):
+    rc, o, log, e = f_(tool, {k: "x\nREPO: web", "profile": "subagent_general", "extra": 1})
+    check(f"{who}: an agent start reaches the project, its own fields stay", rc == 0 and dirs(log) == ["web"] and W in o["updatedInput"][k] and o["updatedInput"]["extra"] == 1 and set(o["updatedInput"]) == {k, "profile", "extra"}, (o, log, e))
+    rc, o, log, e = f_(tool, {k: "x\nREPO: api"}); check(f"{who}: a refusal is exit 2 with the reason on one line", rc == 2 and "no from" in e and len(e.strip().splitlines()) == 1 and not o, (rc, o, e))
+rc, o, log, e = grok("spawn_subagent", {"prompt": "look around", "cwd": W}); check("Grok Build: the agent's folder names the project", dirs(log) == ["web"], (log, e))
+for who, f_, tool, inp in (("Grok Build shell", grok, "run_terminal_command", {"command": f"cd {W} && ls"}), ("Grok Build edit", grok, "search_replace", {"target_file": W + "/main.go"}), ("Devin shell", devin, "exec", {"command": f"cd {W} && ls", "shell_id": "main"}), ("Devin edit", devin, "edit", {"path": W + "/main.go"}), ("Devin patch", devin, "apply_patch", {"input": f"*** Begin Patch\n*** Update File: {W}/main.go\n@@"})):
+    log = f_(tool, inp, "PostToolUse")[2]; check(f"{who}: the project's check runs", dirs(log) == ["web"], log)
 setup("--apply", "--mode", "off", "--busy-ok", M); check("mode off", ev("Stop", sid="s4")[:3] == (0, {}, [])); setup("--apply", "--mode", "warn", "--busy-ok", M)
 for junk in ("", "[]", "{", '{"hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":3}'):
     r = subprocess.run(["python3", M + "/.claude/hooks/workspace.py"], input=junk, text=True, capture_output=True, env=ENV); check(f"odd input is harmless: {junk[:20]!r}", r.returncode == 0 and not r.stdout, r)

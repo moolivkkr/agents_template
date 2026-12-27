@@ -18,6 +18,7 @@ Which project an event belongs to
   inside an agent     the project it was started for, plus any member whose files the call names
   the main session    the member whose files the call names, else the member it is in; at Stop every project the session worked in
 A linked worktree counts as its repository, wherever it lies. State: .claude/.workspace/ (ignores itself in git).
+Devin and Grok Build load .claude/settings.json too: their events are translated (native()), so the projects' hooks always see Claude Code's names.
 Off for one session: SDLC_WORKSPACE=0. A bug here must never stop work: any error ends with exit 0."""
 import concurrent.futures as cf, glob, json, os, re, shlex, subprocess, sys, time
 
@@ -27,7 +28,10 @@ SELF = "workspace.py"
 NOT_ROUTED = {SELF, "estate-dispatch.py", "autonomous-continue.sh", "autonomous-reorient.sh", "autonomous-stopfailure.sh", "inject-project-facts.sh"}
 TREE_HOOKS = {"manifest-write-check.sh"}                    # checks files of the checkout that was written to; the others keep state in the main checkout
 SPAWN = ("Agent", "Task")
-GENERAL = ("", "general-purpose", "claude", "fork")
+GENERAL = ("", "general-purpose", "claude", "fork", "subagent_general")
+# other agents' tool names (docs.devin.ai lifecycle-hooks, grok-build user-guide 10-hooks) -> Claude Code's
+TOOLS = {"exec": "Bash", "run_terminal_command": "Bash", "read": "Read", "read_file": "Read", "edit": "Edit", "search_replace": "Edit", "apply_patch": "Edit", "write": "Write",
+         "notebook_edit": "NotebookEdit", "grep": "Grep", "glob": "Glob", "list_dir": "Glob", "run_subagent": "Agent", "spawn_subagent": "Agent", "todo_write": "TodoWrite"}
 LINE = lambda key, s: (re.findall(rf"^[ \t>*`-]*{key}:[ \t]*`?([^\n`]+?)`?[ \t]*$", s, re.M) or [""])[0]
 
 
@@ -117,6 +121,32 @@ class Workspace:
             return []
 
 
+def native(ev):
+    """(the event in Claude Code's words, the agent's own tool input or None when Claude Code sent it, the name of its prompt field)."""
+    if not (os.environ.get("DEVIN_PROJECT_DIR") or os.environ.get("GROK_HOOK_EVENT") or "toolName" in ev or "hookEventName" in ev):
+        return ev, None, "prompt"
+    out = {re.sub(r"(?<=[a-z])([A-Z])", lambda m: "_" + m.group(1).lower(), k): v for k, v in ev.items()}
+    out["hook_event_name"] = ev.get("hook_event_name") or "".join(w.capitalize() for w in str(ev.get("hookEventName") or "").split("_"))
+    if out.get("subagent_type"):
+        out.setdefault("agent_type", out["subagent_type"])
+    own = out.get("tool_input") if isinstance(out.get("tool_input"), dict) else {}
+    ti, name = dict(own), str(out.get("tool_name") or "")
+    first = lambda *ks: next((k for k in ks if isinstance(own.get(k), str)), ks[0])
+    key = first("prompt", "task", "instructions", "message")
+    if name:
+        out["tool_name"] = tool = TOOLS.get(name, name)
+        if tool == "Agent":
+            ti["prompt"], ti["subagent_type"] = own.get(key, ""), own.get(first("subagent_type", "profile", "agent")) or ""
+            out.setdefault("tool_use_id", f"call-{time.time_ns()}")
+        elif tool in ("Read", "Edit", "Write"):
+            f = own.get(first("file_path", "path", "target_file", "file", "filename"))
+            f = f or (re.findall(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", "\n".join(v for v in own.values() if isinstance(v, str)), re.M) or [None])[0]
+            if f:
+                ti["file_path"] = f
+        out["tool_input"] = ti
+    return out, own, key
+
+
 def paths_in(text, base):
     """Paths in free text or a shell command: absolute, ~ and relative ones with a slash."""
     out = []
@@ -157,7 +187,7 @@ def home_of_spawn(ws, ev, notes):
     said = LINE("REPO", text)
     if said:
         return ws.named(said), "REPO line"
-    ms = {w[0] for w in map(ws.of_path, set(paths_in(text, ws.root))) if w}
+    ms = {w[0] for w in map(ws.of_path, {real(str(ti["cwd"]), ws.root)} if ti.get("cwd") else set(paths_in(text, ws.root))) if w}
     if len(ms) == 1:
         return ms.pop(), "paths in the prompt"
     if ms:
@@ -291,6 +321,7 @@ def spawn_text(d, member, role):
 
 
 def handle(ws, ev):
+    ev, own, key = native(ev)
     name, sid, ti = ev.get("hook_event_name"), ev.get("session_id"), ev.get("tool_input") or {}
     if name == "SessionStart":
         return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": greeting(ws)}}
@@ -366,6 +397,9 @@ def handle(ws, ev):
         if name == "PreToolUse":
             if spawn:
                 ws.note(sid, agent="", claim=ev.get("tool_use_id"))     # it never starts, so no agent may be matched to it
+            if own is not None:                             # exit 2 is the refusal that all of them know; one takes only the first line
+                print(" ".join(why.split()), file=sys.stderr)
+                return 2
             return {"hookSpecificOutput": {"hookEventName": name, "permissionDecision": "deny", "permissionDecisionReason": why}}
         print(why, file=sys.stderr)
         return 2
@@ -383,6 +417,8 @@ def handle(ws, ev):
             m = re.search(r"^model: *(\w+)", open(agent_file(ws.members[home], role), encoding="utf-8").read().split("\n---", 1)[0], re.M) if role else None
             if m:
                 new["model"] = m.group(1)
+        if new and own is not None:                         # their own fields back, and their own choice of model
+            new = dict(own, **{key: new["prompt"]}) if new.get("prompt") != ti.get("prompt") else None
     ctx += [say(r, r["context"]) for r in res if r["context"]]
     out = {"hookEventName": name}
     if new:
