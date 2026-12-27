@@ -33,6 +33,7 @@ Full details: [docs/IMPLEMENTATION_GUIDELINES.md](docs/IMPLEMENTATION_GUIDELINES
 | Phase specs | [docs/design/phases/](docs/design/phases/) | TRDs and wireframes per phase |
 | Agent registry | [agent_state/agent_registry.json](agent_state/agent_registry.json) | Generated agents and skill packs |
 | Project graph | [docs/SDLC_GRAPH.md](docs/SDLC_GRAPH.md) | sdlc-graph (SQLite + FTS5): agents' work lists, the TC gate, install/update of existing projects |
+| Workspaces | [docs/WORKSPACES.md](docs/WORKSPACES.md) | One main folder that drives several projects: what `workspace-setup.py` installs where, `REPO:`/`ROLE:` lines, warn and enforce |
 
 ---
 

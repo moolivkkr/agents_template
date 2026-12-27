@@ -207,6 +207,10 @@ def hook(root):
     role, text = str(ti.get("subagent_type") or "").split(":")[-1], f"{ti.get('description', '')} {ti.get('prompt', '')}"
     if role not in NEEDS and role not in BUILDERS and role != VERIFIER:
         return
+    if not os.environ.get("SDLC_WORKSPACE_ROOT") and os.path.isfile(os.path.join(root, ".claude/workspace.json")):
+        said = re.search(r"^[ \t>*`-]*REPO:[ \t]*`?([^\n`]+)", str(ti.get("prompt") or ""), re.M)
+        if said and said.group(1).strip().rstrip("/") not in (".", os.path.basename(os.path.realpath(root))):
+            return                                          # for another project of the workspace: workspace.py asks that project's check
     n = open_phase(root, text)
     if n is None:
         return

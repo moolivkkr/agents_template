@@ -95,6 +95,25 @@ def own_model(root, ti, role):
     return None
 
 
+def short(line):
+    """'x.md x-2.md ... x-9.md' in few words, because a hook may add at most 10,000 characters."""
+    return re.sub(r"(\S+)\.md (\S+-2\.md)(?: \S+-\d+\.md)*? (\S+-(\d+)\.md)(?= \()", r"\1.md, then \1-2.md to \1-\4.md", line)
+
+
+def told(line, n):
+    return (f"{line}\nOpen every file of your brief in your first turn with the Read tool, one call per file, all in one message. "
+            f"Every document after HOLDS is in it word for word, as it is now in phase {n}, with line numbers: don't open or `cat` it as "
+            "well, even when your prompt or your agent file names it. Don't run `context` or "
+            "`diff-context` again. Anything else: `sdlc-graph.py find \"<words>; <other words>\"` for a topic in the documents, "
+            "`consumers \"<name>; <name>\"` for where functions or types are defined and used, before a text search. For a fix or a re-review, read only the parts that the findings name.")
+
+
+def for_other_project(root, ti):
+    """In the main folder of a workspace: the prompt's REPO line names one of the other projects."""
+    said = re.search(r"^[ \t>*`-]*REPO:[ \t]*`?([^\n`]+)", str(ti.get("prompt") or ""), re.M)
+    return bool(said and os.path.isfile(os.path.join(root, ".claude/workspace.json")) and said.group(1).strip().rstrip("/") not in (".", os.path.basename(os.path.realpath(root))))
+
+
 def main():
     root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     try:
@@ -102,10 +121,15 @@ def main():
         spawn = ev.get("hook_event_name") == "PreToolUse"
         ti = ev.get("tool_input") or {}
         role = ((ti.get("subagent_type") if spawn else ev.get("agent_type")) or "").split(":")[-1]
+        routed = bool(os.environ.get("SDLC_WORKSPACE_ROOT"))   # called by workspace.py for an agent that a main folder starts
+        if spawn and not routed and for_other_project(root, ti):
+            return                                          # workspace.py handles it; two hooks must not rewrite one start
         fixed = own_model(root, ti, role) if spawn else None
         if fixed:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": fixed}}), flush=True)
         if re.fullmatch(r"\w+", role) and index_off(root):
+            if routed and spawn:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": INDEX_OFF}}))
             if not spawn:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": INDEX_OFF}}))
             return
@@ -126,6 +150,8 @@ def main():
             if line:
                 with open(os.path.join(root, "agent_state/graph/briefs/prepared.jsonl"), "a") as f:
                     f.write(json.dumps({"ts": time.time(), "session": ev.get("session_id"), "role": role, "line": line}) + "\n")
+            if routed and line:                             # one JSON object a line; workspace.py puts the text into the prompt
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": told(short(absolute(root, line)), n)}}))
             return
         lines = ready or [brief(root, n, role)]
         if not lines[0]:
@@ -133,16 +159,9 @@ def main():
         if os.path.realpath(ev.get("cwd") or root) != os.path.realpath(root):
             lines = [absolute(root, l) for l in lines]
         n = (re.search(r"briefs/phase-(\d+)/", lines[0]) or [0, n])[1]
-        # 'x.md x-2.md ... x-9.md' is shortened, because a hook may add at most 10,000 characters
-        short = lambda l: re.sub(r"(\S+)\.md (\S+-2\.md)(?: \S+-\d+\.md)*? (\S+-(\d+)\.md)(?= \()", r"\1.md, then \1-2.md to \1-\4.md", l)
         line = short(lines[0]) if len(lines) == 1 else ("Several agents with your role start now, one per component. Take the ONE brief whose "
                "file name matches the spec or requirements in your prompt:\n" + "\n".join(map(short, lines)))
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext":
-              f"{line}\nOpen every file of your brief in your first turn with the Read tool, one call per file, all in one message. "
-              f"Every document after HOLDS is in it word for word, as it is now in phase {n}, with line numbers: don't open or `cat` it as "
-              "well, even when your prompt or your agent file names it. Don't run `context` or "
-              "`diff-context` again. Anything else: `sdlc-graph.py find \"<words>; <other words>\"` for a topic in the documents, "
-              "`consumers \"<name>; <name>\"` for where functions or types are defined and used, before a text search. For a fix or a re-review, read only the parts that the findings name."}}))
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": told(line, n)}}))
     except Exception as e:                                  # noqa: BLE001 — a bug here must never stop an agent
         try:
             with open(os.path.join(root, "agent_state/graph/briefs-errors.log"), "a") as f:

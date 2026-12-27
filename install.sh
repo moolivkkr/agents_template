@@ -143,7 +143,7 @@ echo "  ✅ hooks staged in $CLAUDE_DIR/hooks/startup/ (project copies made by n
 mkdir -p "$CLAUDE_DIR/scripts/startup"
 install -m 755 "$REPO_DIR/scripts/startup-autonomous-run.sh" "$CLAUDE_DIR/scripts/startup/startup-autonomous-run.sh"
 echo "  ✅ unattended /autonomous supervisor → $CLAUDE_DIR/scripts/startup/startup-autonomous-run.sh (docs/AUTONOMOUS_GUIDE.md §10)"
-for f in startup-project-update.sh startup-project-update.py graph-preflight.sh capability-check.sh index-usage.py; do
+for f in startup-project-update.sh startup-project-update.py graph-preflight.sh capability-check.sh index-usage.py workspace.py workspace-setup.py; do
   install -m 755 "$REPO_DIR/scripts/$f" "$CLAUDE_DIR/scripts/startup/$f"
 done
 echo "  ✅ project updater → $CLAUDE_DIR/scripts/startup/startup-project-update.sh --project <dir> [--dry-run] (docs/SDLC_GRAPH.md)"
@@ -259,6 +259,7 @@ else
   echo "  sdlc-graph: ⚠ UNAVAILABLE (${GRAPH_LINE#graph preflight: }) — see docs/SDLC_GRAPH.md § Troubleshooting"
 fi
 echo "  Existing projects: ~/.claude/scripts/startup/startup-project-update.sh --project <dir>   (add --dry-run to preview)"
+echo "  Several folders:   ~/.claude/scripts/startup/workspace-setup.py <x.code-workspace | folder>   (shows what each folder needs; docs/WORKSPACES.md)"
 echo "  Tools per feature: ~/.claude/scripts/startup/capability-check.sh   (printed above; README § Prerequisites)"
 echo
 echo "════════════════════════════════════════════════════════════"
